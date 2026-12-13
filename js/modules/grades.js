@@ -6,7 +6,7 @@ const Grades = (() => {
   const TERMS = ["Trimestre 1", "Trimestre 2", "Trimestre 3"];
   const SEQUENCES_BY_TERM = { "Trimestre 1": ["Séquence 1", "Séquence 2"], "Trimestre 2": ["Séquence 3", "Séquence 4"], "Trimestre 3": ["Séquence 5"] };
   const EVALUATION_CATEGORIES = { harmonized: "Évaluation harmonisée", weekly: "Évaluation hebdomadaire" };
-  let state = { classId: "", term: TERMS[0], sequence: "Séquence 1", rankingPeriod: "term", subjectId: "", studentId: "", type: "", category: "harmonized", listType: "", max: 20, mode: "entry" };
+  let state = { classId: "", term: TERMS[0], sequence: "Séquence 1", rankingPeriod: "term", subjectId: "", studentId: "", type: "", category: "harmonized", listType: "", max: 20, mode: "entry", entryView: "term" };
   let rootContainer = null;
 
   function evaluationTypes() {
@@ -74,15 +74,16 @@ const Grades = (() => {
         <div class="toolbar">
           <div class="field"><label>Classe</label><select id="gClass" ${scoped && classes.length <= 1 ? "disabled" : ""}>${classes.map((c) => `<option value="${c.id}" ${state.classId === c.id ? "selected" : ""}>${Utils.escapeHtml(c.name)}</option>`).join("") || "<option>Aucune classe</option>"}</select></div>
           <div class="field"><label>Trimestre</label><select id="gTerm">${TERMS.map((t) => `<option value="${t}" ${state.term === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-          <div class="field"><label>Séquence</label><select id="gSequence">${sequences.map((sequence) => `<option value="${sequence}" ${state.sequence === sequence ? "selected" : ""}>${sequence}</option>`).join("")}</select></div>
+          ${entryMode ? `<div class="field"><label>Mode de saisie</label><select id="gEntryView"><option value="term" ${state.entryView === "term" ? "selected" : ""}>Toutes les séquences du trimestre</option><option value="sequence" ${state.entryView === "sequence" ? "selected" : ""}>Une séquence</option></select></div>` : ""}
+          ${!entryMode || state.entryView === "sequence" ? `<div class="field"><label>Séquence</label><select id="gSequence">${sequences.map((sequence) => `<option value="${sequence}" ${state.sequence === sequence ? "selected" : ""}>${sequence}</option>`).join("")}</select></div>` : ""}
           ${!entryMode ? `<div class="field"><label>Élève</label><select id="gStudent"><option value="">Tous les élèves</option>${students.map((student) => `<option value="${student.id}" ${state.studentId === student.id ? "selected" : ""}>${Utils.escapeHtml(student.firstName + " " + student.lastName)}</option>`).join("")}</select></div>` : ""}
             <div class="field"><label>Matière</label><select id="gSubject">${entryMode ? "" : '<option value="">Toutes les matières</option>'}${subjects.map((s) => `<option value="${s.id}" ${state.subjectId === s.id ? "selected" : ""}>${Utils.escapeHtml(s.name)}</option>`).join("")}</select></div>
-          ${entryMode ? `
+          ${entryMode && state.entryView === "sequence" ? `
           <div class="field"><label>Type d’évaluation</label><select id="gCategory">${Object.entries(EVALUATION_CATEGORIES).map(([value, label]) => `<option value="${value}" ${state.category === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
           <div class="field"><label>Évaluation</label><select id="gType" ${categoryTypes.length ? "" : "disabled"}>${categoryTypes.map((t) => `<option value="${Utils.escapeHtml(t)}" ${state.type === t ? "selected" : ""}>${Utils.escapeHtml(t)}</option>`).join("") || '<option value="">Aucune évaluation de cette catégorie</option>'}</select></div>
           ${state.type && !Object.values(EVALUATION_CATEGORIES).includes(state.type) ? `<div class="field"><label>&nbsp;</label><button class="btn btn-sm btn-danger" id="btnDelEval" type="button" title="Supprimer cette évaluation">🗑️</button></div>` : ""}
           <div class="field"><label>Barème</label><input type="number" id="gMax" min="1" value="${state.max}" style="width:80px;"></div>
-          <div class="field"><label>&nbsp;</label><button class="btn btn-secondary" id="btnImportSheet" type="button" title="Excel, CSV, PDF, Word, photo">📥 Importer une fiche</button><input type="file" id="fSheetFile" accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt,.json,.pdf,.docx,.doc,image/*" style="display:none;"></div>` : ""}
+          <div class="field"><label>&nbsp;</label><button class="btn btn-secondary" id="btnImportSheet" type="button" title="Excel, CSV, PDF, Word, photo">📥 Importer une fiche</button><input type="file" id="fSheetFile" accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt,.json,.pdf,.docx,.doc,image/*" style="display:none;"></div>` : entryMode ? `<div class="field"><label>Barème</label><input type="number" id="gMax" min="1" value="${state.max}" style="width:80px;"></div>` : ""}
           ${!entryMode ? `<div class="field"><label>Évaluation</label><select id="gListType"><option value="">Toutes les évaluations</option>${availableTypes.map((type) => `<option value="${Utils.escapeHtml(type)}" ${state.listType === type ? "selected" : ""}>${Utils.escapeHtml(type)}</option>`).join("")}</select></div>` : ""}
           <span class="spacer"></span>
           ${canEdit && !scoped && !entryMode ? `<button class="btn" id="btnAddGrade">+ Saisir une note</button>` : ""}
@@ -93,7 +94,8 @@ const Grades = (() => {
     container.querySelector("#tabEntry")?.addEventListener("click", () => { state.mode = "entry"; render(container); });
     container.querySelector("#gClass").addEventListener("change", (e) => { state.classId = e.target.value; state.studentId = ""; render(container); });
     container.querySelector("#gTerm").addEventListener("change", (e) => { state.term = e.target.value; state.sequence = sequencesForTerm(state.term)[0] || ""; render(container); });
-    container.querySelector("#gSequence").addEventListener("change", (e) => { state.sequence = e.target.value; renderArea(); });
+    container.querySelector("#gSequence")?.addEventListener("change", (e) => { state.sequence = e.target.value; renderArea(); });
+    container.querySelector("#gEntryView")?.addEventListener("change", (e) => { state.entryView = e.target.value; render(container); });
     container.querySelector("#gStudent")?.addEventListener("change", (e) => { state.studentId = e.target.value; renderArea(); });
     container.querySelector("#gSubject").addEventListener("change", (e) => { state.subjectId = e.target.value; renderArea(); });
     container.querySelector("#gType")?.addEventListener("change", (e) => { state.type = e.target.value; renderArea(); });
@@ -356,7 +358,7 @@ const Grades = (() => {
 
   function renderEntry(area) {
     const students = Storage.all("students")
-      .filter((s) => s.classId === state.classId)
+      .filter((s) => s.classId === state.classId && (!Auth.scopedStudentIds() || Auth.scopedStudentIds().includes(s.id)))
       .sort(Utils.comparePeople);
     if (!state.subjectId) {
       area.innerHTML = `<div class="empty-state">Cette classe n'a aucune matière : ajoutez-en dans la page Classes.</div>`;
@@ -366,6 +368,7 @@ const Grades = (() => {
       area.innerHTML = `<div class="empty-state">Aucun élève dans cette classe.</div>`;
       return;
     }
+    if (state.entryView === "term") return renderTermMatrix(area, students);
     const existing = (studentId) => state.type ? Storage.all("grades").find((g) => g.studentId === studentId && g.classId === state.classId && g.subjectId === state.subjectId && g.term === state.term && gradeSequence(g) === state.sequence && g.type === state.type) : null;
     area.innerHTML = `
       ${!state.type ? '<div class="empty-state">Aucune évaluation disponible dans cette catégorie pour la séquence sélectionnée.</div>' : ""}
@@ -426,6 +429,105 @@ const Grades = (() => {
           Storage.update("grades", g.id, { value, max: state.max, history });
         } else {
           Storage.insert("grades", { studentId: input.dataset.student, subjectId: state.subjectId, classId: state.classId, term: state.term, sequence: state.sequence, type: state.type, value, max: state.max, date: Utils.today(), teacherId: assignment?.teacherId || null, history: [] });
+        }
+        saved++;
+      });
+      Utils.toast(saved ? `${saved} note(s) enregistrée(s)` : "Aucune note renseignée", saved ? "success" : "info");
+    }));
+  }
+
+  function renderTermMatrix(area, students) {
+    const sequences = sequencesForTerm(state.term);
+    const relevantGrades = Storage.all("grades").filter((grade) => grade.classId === state.classId && grade.term === state.term);
+    const types = [...new Set([
+      ...Object.values(EVALUATION_CATEGORIES),
+      ...(Storage.db().settings.bulletin?.evaluationTypes || []),
+      ...relevantGrades.map((grade) => grade.type),
+    ])].sort((left, right) => {
+      const categoryOrder = { weekly: 0, harmonized: 1 };
+      return categoryOrder[evaluationCategory(left)] - categoryOrder[evaluationCategory(right)] || Utils.compareFrenchNames(left, right);
+    });
+    const subjectId = state.subjectId;
+    const existing = (studentId, sequence, type) => relevantGrades.find((grade) =>
+      grade.studentId === studentId && grade.subjectId === subjectId && gradeSequence(grade) === sequence && grade.type === type
+    );
+    const columns = sequences.flatMap((sequence) => types.map((type) => ({ sequence, type })));
+    const typeLabel = (type) => type === EVALUATION_CATEGORIES.weekly ? "Ev. hebd."
+      : type === EVALUATION_CATEGORIES.harmonized ? "Ev. harm."
+        : Utils.escapeHtml(type);
+
+    area.innerHTML = `
+      <p class="text-muted">Saisissez les notes de toutes les séquences du trimestre. Les cases vides ne modifieront pas les notes déjà enregistrées.</p>
+      <div class="table-wrap">
+        <table class="data-table grade-term-matrix">
+          <thead>
+            <tr>
+              <th rowspan="2">Ord</th><th rowspan="2">Noms et prénoms</th><th rowspan="2">Sexe</th>
+              ${sequences.map((sequence) => `<th colspan="${types.length}">${Utils.escapeHtml(sequence)}</th>`).join("")}
+            </tr>
+            <tr>${columns.map(({ type }) => `<th>${typeLabel(type)}</th>`).join("")}</tr>
+          </thead>
+          <tbody>
+            ${students.map((student, studentIndex) => `<tr>
+              <td>${studentIndex + 1}</td>
+              <td>${Utils.escapeHtml(student.firstName + " " + student.lastName)}</td>
+              <td>${Utils.escapeHtml(student.gender || "-")}</td>
+              ${columns.map(({ sequence, type }) => {
+                const grade = existing(student.id, sequence, type);
+                const max = grade?.max || state.max;
+                return `<td><input type="number" class="matrix-grade-input" data-student="${Utils.escapeHtml(student.id)}" data-sequence="${Utils.escapeHtml(sequence)}" data-type="${Utils.escapeHtml(type)}" data-max="${max}" min="0" max="${max}" step="0.25" value="${grade ? grade.value : ""}" aria-label="${Utils.escapeHtml(student.firstName + " " + student.lastName)} ${Utils.escapeHtml(sequence)} ${typeLabel(type)}" style="width:76px;"></td>`;
+              }).join("")}
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="toolbar" style="margin-top:12px;">
+        <span id="matrixEntryStats" class="text-muted"></span>
+        <span class="spacer"></span>
+        <button class="btn" id="btnSaveMatrix" ${columns.length ? "" : "disabled"}>💾 Enregistrer les notes</button>
+      </div>
+    `;
+
+    const inputs = [...area.querySelectorAll(".matrix-grade-input")];
+    const stats = area.querySelector("#matrixEntryStats");
+    const maxFor = (input) => Number(input.dataset.max) || state.max;
+    const invalid = (input) => input.value !== "" && (Number(input.value) < 0 || Number(input.value) > maxFor(input));
+    function updateStats() {
+      const filled = inputs.filter((input) => input.value !== "" && !invalid(input));
+      const average = filled.length ? filled.reduce((sum, input) => sum + (Number(input.value) / maxFor(input)) * 20, 0) / filled.length : null;
+      stats.textContent = `${filled.length} / ${inputs.length} notes saisies` + (average !== null ? ` — moyenne des notes : ${average.toFixed(2)}/20` : "");
+      inputs.forEach((input) => { input.style.borderColor = invalid(input) ? "red" : ""; });
+    }
+    inputs.forEach((input, index) => {
+      input.addEventListener("input", updateStats);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === "ArrowDown") { event.preventDefault(); inputs[index + columns.length]?.focus(); inputs[index + columns.length]?.select(); }
+        if (event.key === "ArrowUp") { event.preventDefault(); inputs[index - columns.length]?.focus(); inputs[index - columns.length]?.select(); }
+        if (event.key === "ArrowRight") { event.preventDefault(); inputs[index + 1]?.focus(); inputs[index + 1]?.select(); }
+        if (event.key === "ArrowLeft") { event.preventDefault(); inputs[index - 1]?.focus(); inputs[index - 1]?.select(); }
+      });
+    });
+    updateStats();
+    inputs.find((input) => input.value === "")?.focus();
+    area.querySelector("#btnSaveMatrix").addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Enregistrement…", async () => {
+      if (inputs.some(invalid)) return Utils.toast("Les notes doivent respecter le barème indiqué", "error");
+      const assignment = (Storage.get("classes", state.classId)?.subjectTeachers || []).find((item) => item.subjectId === subjectId);
+      let saved = 0;
+      inputs.forEach((input) => {
+        if (input.value === "") return;
+        const value = Number(input.value);
+        const max = maxFor(input);
+        const studentId = input.dataset.student;
+        const sequence = input.dataset.sequence;
+        const type = input.dataset.type;
+        const grade = existing(studentId, sequence, type);
+        if (grade) {
+          if (grade.value === value && grade.max === max) return;
+          const history = grade.history || [];
+          if (grade.value !== value) history.push({ date: Utils.today(), oldValue: grade.value, newValue: value });
+          Storage.update("grades", grade.id, { value, max, history });
+        } else {
+          Storage.insert("grades", { studentId, subjectId, classId: state.classId, term: state.term, sequence, type, value, max, date: Utils.today(), teacherId: assignment?.teacherId || null, history: [] });
         }
         saved++;
       });

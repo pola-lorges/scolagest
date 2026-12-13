@@ -142,6 +142,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px;}
 table.data-table th, table.data-table td{padding:9px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap;}
 table.data-table th{background:#f8f9fd;color:var(--text-muted);font-weight:600;position:sticky;top:0;}
 table.data-table tbody tr:hover{background:#f8f9ff;}
+.grade-term-matrix{min-width:1100px;}
+.grade-term-matrix th{text-align:center!important;}
+.grade-term-matrix .matrix-grade-input{width:76px;max-width:100%;}
 .table-actions{display:flex;gap:6px;}
 .avatar{width:32px;height:32px;border-radius:50%;object-fit:cover;background:#dbe3ff;}
 .avatar-lg{width:90px;height:90px;border-radius:12px;object-fit:cover;background:#dbe3ff;}

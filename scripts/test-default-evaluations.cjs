@@ -42,6 +42,7 @@ function change(selector, value) {
 }
 
 context.Grades.render(container);
+change("#gEntryView", "sequence");
 assert.match(container.innerHTML, /value="Évaluation harmonisée" selected/);
 assert.match(container.innerHTML, /DEV1/);
 assert.doesNotMatch(container.innerHTML, /id="btnDelEval"/);
