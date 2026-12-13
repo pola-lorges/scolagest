@@ -710,10 +710,20 @@ const Bulletins = (() => {
       const image = new Image();
       image.onload = () => {
         try {
+          const targetWidth = 272;
+          const targetHeight = 368;
+          const targetRatio = targetWidth / targetHeight;
+          const sourceWidth = image.naturalWidth;
+          const sourceHeight = image.naturalHeight;
+          const sourceRatio = sourceWidth / sourceHeight;
+          const cropWidth = sourceRatio > targetRatio ? sourceHeight * targetRatio : sourceWidth;
+          const cropHeight = sourceRatio > targetRatio ? sourceHeight : sourceWidth / targetRatio;
+          const cropX = (sourceWidth - cropWidth) / 2;
+          const cropY = (sourceHeight - cropHeight) / 2;
           const canvas = document.createElement("canvas");
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          canvas.getContext("2d").drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, targetWidth, targetHeight);
           resolve(canvas.toDataURL("image/png"));
         } catch (error) {
           resolve("");

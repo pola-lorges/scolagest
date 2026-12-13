@@ -45,6 +45,7 @@ for (const selector of ["#bClass", "#bTerm", "#bSequence", "#bStudent", "#btnGen
 const preview = { innerHTML: "" };
 const container = { innerHTML: "", querySelector: (selector) => controls.get(selector) || { addEventListener: () => {} } };
 const definitions = [];
+const studentPhotoCropCalls = [];
 const pdfText = (definition) => definition.content.flatMap((item) => item.text ? [item.text] : item.table?.body?.flatMap((row) => row.flatMap((cell) => typeof cell === "string" ? [cell] : [cell.text, ...(cell.stack || []).map((entry) => entry.text)].filter((value) => typeof value === "string"))) || []).join(" ");
 class TestImage {
   naturalWidth = 100;
@@ -56,7 +57,7 @@ function testCanvas() {
     width: 0,
     height: 0,
     getContext: () => ({
-      drawImage() {},
+      drawImage(...args) { if (args[0] instanceof TestImage && args.length === 9) studentPhotoCropCalls.push(args); },
       getImageData: (_x, _y, width, height) => {
         const data = new Uint8ClampedArray(width * height * 4);
         for (let offset = 0; offset < data.length; offset += 4) data.set([255, 255, 255, 255], offset);
@@ -122,6 +123,7 @@ async function main() {
   assert.ok(preview.innerHTML.includes("STUDENT REPORT"));
   assert.ok(preview.innerHTML.includes("bulletin-student-photo"));
   assert.ok(preview.innerHTML.includes("data:image/png;base64,c3R1ZGVudC1waG90bw=="));
+  assert.ok(studentPhotoCropCalls.some((args) => args[7] === 272 && args[8] === 368));
   assert.ok(preview.innerHTML.includes("IRENE PATRINI RENATO FOUNDATION SCHOOL"));
   for (const text of expectedGroups) assert.ok(preview.innerHTML.includes(text));
   assert.ok(preview.innerHTML.indexOf(expectedGroups[0]) < preview.innerHTML.indexOf(expectedGroups[1]));
