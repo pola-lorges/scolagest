@@ -16,7 +16,7 @@ const data = {
     { id: "physics", name: "Physics" }, { id: "sports", name: "SPORTS-PES" },
   ],
   students: [
-    { id: "target", classId: "form1", firstName: "Test", lastName: "Eleve" },
+    { id: "target", classId: "form1", firstName: "Test", lastName: "Eleve", photo: "data:image/png;base64,c3R1ZGVudC1waG90bw==" },
     { id: "second", classId: "form1", firstName: "Second", lastName: "Eleve" },
     { id: "third", classId: "form1", firstName: "Third", lastName: "Eleve" },
   ],
@@ -87,9 +87,10 @@ const context = {
     downloadPdfMake: async (definition) => definitions.push(definition),
     toast: () => {},
     formatDate: () => "01/01/2010",
-    safeImageSrc: (value) => String(value || ""),
+    safeImageSrc: (value, fallback = "") => typeof value === "string" && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value) ? value : fallback,
   },
   pdfMake: { createPdf: () => {} },
+  Students: { placeholderPhoto: () => "data:image/svg+xml,%3Csvg%3E%3C/svg%3E" },
   Image: TestImage,
   document: { createElement: (tag) => tag === "canvas" ? testCanvas() : null, getElementById: (id) => id === "bulletinArea" ? preview : null },
 };
@@ -119,6 +120,8 @@ async function main() {
   assert.ok(preview.innerHTML.includes("RÉPUBLIQUE DU CAMEROUN"));
   assert.ok(preview.innerHTML.includes("REPUBLIC OF CAMEROON"));
   assert.ok(preview.innerHTML.includes("STUDENT REPORT"));
+  assert.ok(preview.innerHTML.includes("bulletin-student-photo"));
+  assert.ok(preview.innerHTML.includes("data:image/png;base64,c3R1ZGVudC1waG90bw=="));
   assert.ok(preview.innerHTML.includes("IRENE PATRINI RENATO FOUNDATION SCHOOL"));
   for (const text of expectedGroups) assert.ok(preview.innerHTML.includes(text));
   assert.ok(preview.innerHTML.indexOf(expectedGroups[0]) < preview.innerHTML.indexOf(expectedGroups[1]));
@@ -138,6 +141,10 @@ async function main() {
     assert.match(englishHeader, /REPUBLIC OF CAMEROON/);
     assert.match(frenchHeader, /FONDATION SCOLAIRE IRENE PATRINI RENATO/);
     assert.match(englishHeader, /IRENE PATRINI RENATO FOUNDATION SCHOOL/);
+    const identityTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME").table.body;
+    assert.equal(identityTable[0][4].image, "studentPhoto");
+    assert.equal(identityTable[0][4].rowSpan, 4);
+    assert.equal(definition.images.studentPhoto, "data:image/png;base64,cropped-school-logo");
     const table = definition.content.find((item) => ["Subject", "Matière"].includes(item.table?.body?.[0]?.[0]?.text)).table.body;
     assert.ok(table[0].every((cell) => cell.fillColor === "#4abdec" && cell.color === "#000000"));
     const subjectRows = table.filter((row) => expectedSubjects.includes(row[0]?.text));
@@ -162,7 +169,6 @@ async function main() {
     assert.deepEqual(groupLabels, expectedGroups);
     const categoryRows = table.filter((row) => row[0]?.text?.startsWith("TOTAL OF"));
     assert.ok(categoryRows.every((row) => row.every((cell) => cell.fillColor === "#4abdec" && cell.color === "#000000")));
-    const identityTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME").table.body;
     assert.equal(definition.styles.labelCell.fillColor, "#ffffff");
     assert.equal(definition.styles.labelCell.color, "#000000");
     assert.equal(definition.styles.valueCell.fillColor, "#ffffff");
@@ -183,9 +189,13 @@ async function main() {
     await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
     assert.ok(preview.innerHTML.includes("STUDENT REPORT"), `${classId}: English report title`);
     assert.ok(preview.innerHTML.includes("Overall average"), `${classId}: English summary`);
+    assert.ok(preview.innerHTML.includes("data:image/svg+xml"), `${classId}: preview avatar fallback`);
     const definition = definitions.at(-1);
     assert.equal(definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "Subject").table.body[0][0].text, "Subject");
     assert.ok(pdfText(definition).includes("Student average"), `${classId}: English PDF summary`);
+    const identityTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME").table.body;
+    assert.ok(identityTable[0][4].svg, `${classId}: avatar fallback when photo is missing`);
+    assert.equal(identityTable[0][4].rowSpan, 4);
     if (formNumber === 2) {
       const table = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "Subject").table.body;
       const humanRows = table.filter((row) => ["Citizenship", "Home Economics", "Geography", "History"].includes(row[0]?.text));
@@ -247,6 +257,8 @@ async function main() {
     assert.ok(middlePdfText.includes("BULLETIN DE NOTES"), `${classCase.name}: French PDF title`);
     assert.ok(!middlePdfText.includes("Student average"), `${classCase.name}: no English PDF summary`);
     assert.ok(!middlePdfText.includes("Class rank"), `${classCase.name}: no English PDF rank label`);
+    const identityTable = definition.content.find((item) => ["STUDENT NAME", "NOM ET PRENOM"].includes(item.table?.body?.[0]?.[0]?.text)).table.body;
+    assert.ok(identityTable[0][4].svg, `${classCase.name}: avatar fallback when photo is missing`);
     const frenchHeaderColumns = definition.content[0].table.body[0];
     assert.match(frenchHeaderColumns[0].stack.map((line) => line.text).join(" "), /REPUBLIQUE DU CAMEROUN/);
     assert.match(frenchHeaderColumns[2].stack.map((line) => line.text).join(" "), /REPUBLIC OF CAMEROON/);

@@ -381,6 +381,7 @@ const Bulletins = (() => {
     const bulletinSettings = settings.bulletin || {};
     const institution = institutionNames(bulletinSettings, settings);
     const logoSrc = bulletinLogoSource(bulletinSettings);
+    const studentPhotoSrc = Utils.safeImageSrc(s.photo, Students.placeholderPhoto());
     const scoped = Auth.scopedStudentIds();
     const english = isEnglishClass(c?.name);
     const text = bulletinTextForClass(c?.name);
@@ -428,11 +429,17 @@ const Bulletins = (() => {
           </div>
         </div>
         <h3 style="margin:0 0 10px;text-align:center;">${text.report} — ${Utils.escapeHtml(displayPeriod(sequence, english)).toUpperCase()}</h3>
-        <div class="bulletin-meta">
-          <span><strong>${text.birth}:</strong> ${Utils.formatDate(s.dob)} ${english ? "in" : "à"} ${Utils.escapeHtml(s.pob || "-")}</span>
-          <span><strong>${text.gender}:</strong> ${Utils.escapeHtml(displayGender(s.gender, english))}</span>
-          ${scoped ? "" : `<span><strong>${text.classSize}:</strong> ${classStudents.length}</span>`}
-          <span><strong>${text.classTeacher}:</strong> ${mainTeacher ? Utils.escapeHtml(mainTeacher.firstName + " " + mainTeacher.lastName) : "-"}</span>
+        <div class="bulletin-student-info">
+          <div class="bulletin-student-info">
+            <div class="bulletin-meta">
+              <span><strong>${text.birth}:</strong> ${Utils.formatDate(s.dob)} ${english ? "in" : "à"} ${Utils.escapeHtml(s.pob || "-")}</span>
+              <span><strong>${text.gender}:</strong> ${Utils.escapeHtml(displayGender(s.gender, english))}</span>
+              ${scoped ? "" : `<span><strong>${text.classSize}:</strong> ${classStudents.length}</span>`}
+              <span><strong>${text.classTeacher}:</strong> ${mainTeacher ? Utils.escapeHtml(mainTeacher.firstName + " " + mainTeacher.lastName) : "-"}</span>
+            </div>
+            <div class="bulletin-student-photo"><img src="${Utils.escapeHtml(studentPhotoSrc)}" alt="${english ? "Student photo" : "Photo de l'élève"}"></div>
+          </div>
+          <div class="bulletin-student-photo"><img src="${Utils.escapeHtml(studentPhotoSrc)}" alt="${english ? "Student photo" : "Photo de l'élève"}"></div>
         </div>
         <div class="bulletin-table-wrap"><table>
           <thead><tr><th>${text.subject}</th><th>${text.harmonized}</th><th>${text.weekly}</th><th>${text.average}</th><th>${text.coefficient}</th><th>${text.teacher}</th><th>${text.appreciation}</th></tr></thead>
@@ -522,7 +529,8 @@ const Bulletins = (() => {
     const filename = `Bulletins-${periodName}-${classItem?.name || "classe"}.pdf`;
     try {
       const logo = await loadLogoDataUrl();
-      const definitions = students.map((student) => buildBulletinPdfDefinition(student.id, classId, term, sequence, periodType, logo));
+      const studentPhotos = await Promise.all(students.map(loadStudentPhotoDataUrl));
+      const definitions = students.map((student, index) => buildBulletinPdfDefinition(student.id, classId, term, sequence, periodType, logo, studentPhotos[index]));
       const first = definitions.shift();
       definitions.forEach((definition) => first.content.push({ text: "", pageBreak: "before" }, ...definition.content));
       await Utils.downloadPdfMake(first, filename);
@@ -546,7 +554,8 @@ const Bulletins = (() => {
     const filename = `Bulletin-${student?.firstName || "eleve"}-${student?.lastName || ""}-${periodName}.pdf`;
     try {
       const logo = await loadLogoDataUrl();
-      await Utils.downloadPdfMake(buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType, logo), filename);
+      const studentPhoto = await loadStudentPhotoDataUrl(student);
+      await Utils.downloadPdfMake(buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType, logo, studentPhoto), filename);
       await Storage.logAction(`Téléchargement d’un bulletin ${periodType === "term" ? "trimestriel" : "séquentiel"} : élève « ${student.firstName} ${student.lastName} », classe « ${Storage.get("classes", classId)?.name || "classe"} », période « ${periodName} », fichier « ${filename} »`);
       Utils.toast(`Bulletin ${periodType === "term" ? "trimestriel" : "séquentiel"} PDF téléchargé`, "success");
     } catch (error) {
@@ -694,7 +703,28 @@ const Bulletins = (() => {
     });
   }
 
-  function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "") {
+  function loadStudentPhotoDataUrl(student) {
+    const photo = Utils.safeImageSrc(student?.photo);
+    if (!photo) return Promise.resolve("");
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (error) {
+          resolve("");
+        }
+      };
+      image.onerror = () => resolve("");
+      image.src = photo;
+    });
+  }
+
+  function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "", studentPhoto = "") {
     const s = Storage.get("students", studentId);
     const c = Storage.get("classes", classId);
     const settings = Storage.db().settings;
@@ -788,6 +818,14 @@ const Bulletins = (() => {
       [{ text: text.birth, style: "labelCell" }, { text: Utils.formatDate(s.dob) + (english ? " in " : " à ") + (s.pob || "-"), style: "valueCell" }, { text: text.repeating, style: "labelCell" }, { text: english ? "No" : "Non", style: "valueCell" }],
       [{ text: text.classTeacher, style: "labelCell" }, { text: mainTeacher ? mainTeacher.firstName + " " + mainTeacher.lastName : "-", style: "valueCell" }, { text: text.classSize, style: "labelCell" }, { text: scoped ? "-" : classStudents.length, style: "valueCell" }],
     ];
+    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23 11 24 29v4H10z" fill="#8192a8"/></svg>`;
+    const studentPhotoCell = {
+      ...(studentPhoto ? { image: "studentPhoto" } : { svg: avatarSvg }),
+      fit: [68, 92], rowSpan: identityRows.length, alignment: "center", margin: [2, 2, 2, 2],
+    };
+    const identityRowsWithPhoto = identityRows.map((row, index) => index === 0
+      ? [...row, studentPhotoCell]
+      : [...row, { text: "", style: "emptyCell" }]);
     return {
       pageSize: "A4", pageMargins: [18, 12, 18, 12],
       content: [
@@ -798,7 +836,7 @@ const Bulletins = (() => {
         ]] }, layout: "noBorders", margin: [0, 0, 0, 2] },
         { text: text.academicYear + ": " + settings.currentYear, alignment: "center", fontSize: 6.5, margin: [0, 0, 0, 4] },
         { table: { widths: ["*"], body: [[{ text: text.report + " — " + displayPeriod(periodLabel, english).toUpperCase(), style: "bulletinTitle" }]] }, layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8, hLineColor: () => "222222", vLineColor: () => "222222", paddingTop: () => 2, paddingBottom: () => 2 }, margin: [70, 0, 70, 5] },
-        { table: { widths: [100, "*", 55, 55], body: identityRows }, fontSize: 6.5, margin: [0, 0, 0, 5] },
+        { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 6.5, margin: [0, 0, 0, 5] },
         { table: { headerRows: 1, widths: bulletinColumnWidths, body }, fontSize: 5.7, layout: { hLineWidth: () => 0.45, vLineWidth: () => 0.45, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.2, paddingBottom: () => 2.2 } },
         { table: { widths: ["*", 65, 65, 65], body: [[{ text: text.resultsFor + " " + displayPeriod(periodLabel, english).toUpperCase(), style: "summaryHeader", colSpan: 4 }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }], [text.studentAverage, general === null ? "-" : general.toFixed(2) + " / 20", text.classRank, scoped ? "-" : rank >= 0 ? rank + 1 + " / " + ranking.length : "-"], [text.totalPoints, totalPoints.toFixed(2), text.totalCoefficients, totalCoef.toFixed(1)], [text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2), text.overallRating, appreciationFromAvg(general, english)]] }, fontSize: 6.5, margin: [0, 6, 0, 4] },
         { table: { widths: ["*", 75, "*", 75], body: [[{ text: text.averageSummary, style: "summaryHeader" }, { text: "", style: "emptyCell" }, { text: text.classProfile, style: "summaryHeader" }, { text: "", style: "emptyCell" }], [text.averageAtLeastTen, general !== null && general >= 10 ? text.yes : text.no, text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2)], [text.studentAchievement, general !== null && general >= 10 ? text.encouraging : text.needsImprovement, text.councilDecision, decision]] }, fontSize: 6.5, margin: [0, 0, 0, 5] },
@@ -816,7 +854,7 @@ const Bulletins = (() => {
         summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" },
         emptyCell: { text: "", fillColor: "white", color: "black" },
       },
-      ...(logo ? { images: { establishmentLogo: logo } } : {}),
+      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { studentPhoto } : {}) } } : {}),
       defaultStyle: { font: "Roboto", fontSize: 8 },
     };
   }
