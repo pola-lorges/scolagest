@@ -125,10 +125,15 @@ async function main() {
       "Avec félicitations": congratulations,
     });
     const border = definition.background().canvas;
-    assert.deepEqual(Array.from(border.filter((shape) => shape.type === "rect"), (shape) => shape.lineColor), ["16834b", "ed1c24", "ffd900"]);
-    assert.ok(border.filter((shape) => shape.type === "rect").every((shape) => !("color" in shape) && !("fillColor" in shape)), "tricolor page border rectangles must be unfilled");
+    assert.deepEqual(Array.from(border.filter((shape) => shape.type === "rect"), (shape) => shape.lineColor), ["#007A5E", "#CE1126", "#FCD116"]);
+    assert.deepEqual(Array.from(border.filter((shape) => shape.type === "rect"), (shape) => shape.color), ["#007A5E", "#CE1126", "#FCD116"]);
+    assert.ok(border.filter((shape) => shape.type === "rect").every((shape) => shape.fillOpacity === 0), "tricolor page border rectangles preserve a white interior");
     assert.equal(border.filter((shape) => shape.type === "polyline").length, 1, "only the centered yellow star may use a closed polyline");
-    assert.ok(border.some((shape) => shape.type === "polyline" && shape.closePath && shape.points.length >= 10), "yellow star is centered in the border");
+    const star = border.find((shape) => shape.type === "polyline");
+    assert.ok(star.closePath && star.points.length >= 10, "yellow star is centered in the border");
+    assert.equal(star.color, "#FCD116", "star fill uses the explicit Cameroon yellow");
+    assert.equal(star.lineColor, "#FCD116", "star outline uses the same explicit yellow");
+    assert.equal(star.fillOpacity, 1, "star fill is opaque yellow");
     let scriptTitle = false;
     visit(definition.content, (value) => {
       if (value.text === "Tableau d’Honneur" && value.font === "Roboto" && value.bold && value.italics) scriptTitle = true;
@@ -158,6 +163,12 @@ async function main() {
           assert.ok(item.item.y >= 0 && item.item.y + item.item.getHeight() <= page.pageSize.height, `${filename}: vertical bounds`);
         }
       }
+    }
+    if (process.env.HONOUR_ROLL_PDF_PATH) {
+      const outputPath = path.resolve(process.env.HONOUR_ROLL_PDF_PATH);
+      const firstDownload = downloads[0];
+      const buffer = await new Promise((resolve, reject) => pdfMake.createPdf(firstDownload.definition).getBuffer((value) => value ? resolve(value) : reject(new Error("PDF buffer missing"))));
+      fs.writeFileSync(outputPath, buffer);
     }
   }
 
