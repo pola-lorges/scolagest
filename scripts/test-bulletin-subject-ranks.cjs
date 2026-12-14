@@ -180,6 +180,13 @@ async function main() {
     assert.ok(!forbiddenFrenchLabels.test(bulletinText));
   }
 
+  const firstTermSummary = definitions[1].content[5].table.body;
+  assert.deepEqual(JSON.parse(JSON.stringify(firstTermSummary[2].slice(2, 5))), ["-", "-", "-"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(firstTermSummary[3].slice(2, 5))), ["-", "-", "-"]);
+  assert.equal(firstTermSummary[1][8], "No");
+  assert.equal(firstTermSummary[2][8], "No");
+  assert.equal(firstTermSummary[3][8], "No");
+
   for (const formNumber of [2, 3, 4]) {
     const classId = `form${formNumber}`;
     const student = { id: `student-${classId}`, classId, firstName: "Test", lastName: classId };
@@ -345,6 +352,12 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(termTable[0].slice(2, 5).map((cell) => cell.text))), ["Sequence 3 /20", "Sequence 4 /20", "Term average /20"]);
   let termMath = termTable.find((row) => row[0]?.text === "Mathematics");
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 5))), ["12.00", "16.00", "14.00"]);
+  let summary = definitions.at(-1).content[5].table.body;
+  assert.deepEqual(JSON.parse(JSON.stringify(summary[2].slice(2, 5))), ["1", "2", "8.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(summary[3].slice(2, 5))), ["-", "-", "-"]);
+  assert.equal(summary[1][8], "Yes");
+  assert.equal(summary[2][8], "Yes");
+  assert.equal(summary[3][8], "No");
 
   controls.get("#bTerm").value = "Trimestre 3";
   await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
@@ -353,16 +366,18 @@ async function main() {
   termMath = termTable.find((row) => row[0]?.text === "Mathematics");
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 4))), ["8.00", "8.00"]);
 
-  const summary = definitions.at(-1).content[5].table.body;
+  summary = definitions.at(-1).content[5].table.body;
   assert.deepEqual(Array.from(summary[0], (cell) => cell.colSpan).filter(Boolean), [2, 3, 2, 2, 2]);
   assert.equal(summary[1][1], "8.00 / 20");
-  assert.equal(summary[2][2], "Term 1");
+  assert.equal(summary[2][2], "1");
   assert.equal(summary[2][4], "8.00");
-  assert.equal(summary[3][2], "Term 2");
+  assert.equal(summary[3][2], "2");
   assert.equal(summary[3][4], "14.00");
   assert.equal(summary[3][1], "8.00 / 20.00");
   assert.equal(summary[4][1], "1.0");
-  assert.equal(summary[1][8], "-");
+  assert.equal(summary[1][8], "No");
+  assert.equal(summary[2][8], "No");
+  assert.equal(summary[3][8], "No");
   assert.equal(summary[1][10], "-");
   assert.equal(definitions.at(-1).content[6].table.body[0][0].text, "Dorénavant, consultez les bulletins de notes de vos enfants sur l'application ScolaGest");
   assert.equal(definitions.at(-1).content[7].table.widths.length, 3);
@@ -387,6 +402,20 @@ async function main() {
   await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
   assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "A LA MOYENNE DANS 0/16 MATIERE(S)");
   assert.ok(definitions.at(-1).content[7].table.body[1][1].stack[1].text.includes("Correction orthographique"));
+
+  const distinctionSubject = { id: "distinction-subject", name: "Distinction" };
+  data.subjects.push(distinctionSubject);
+  data.classes.push({ id: "distinction-class", name: "Form 1 Distinctions", subjectTeachers: [{ subjectId: distinctionSubject.id }] });
+  controls.get("#bClass").value = "distinction-class";
+  for (const [average, expected] of [[11.99, ["No", "No", "No"]], [12, ["Yes", "No", "No"]], [14, ["Yes", "Yes", "No"]], [16, ["Yes", "Yes", "Yes"]]]) {
+    const studentId = `distinction-${String(average).replace(".", "-")}`;
+    data.students.push({ id: studentId, classId: "distinction-class", firstName: "Test", lastName: String(average) });
+    data.grades.push({ studentId, subjectId: distinctionSubject.id, term: "Trimestre 3", sequence: "Séquence 5", type: "Évaluation harmonisée", value: average, max: 20 });
+    controls.get("#bStudent").value = studentId;
+    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+    const distinctionSummary = definitions.at(-1).content[5].table.body;
+    assert.deepEqual(JSON.parse(JSON.stringify([distinctionSummary[1][8], distinctionSummary[2][8], distinctionSummary[3][8]])), expected, `Distinctions à ${average}/20`);
+  }
 
   if (process.env.PDFMAKE_PATH) {
     const pdfMake = require(path.join(process.env.PDFMAKE_PATH, "build/pdfmake.js"));

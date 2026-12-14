@@ -830,18 +830,22 @@ const Bulletins = (() => {
       const average = termGeneralAverage(studentId, classId, previousTerm);
       const previousRanking = scoped ? [] : termClassRanking(classId, previousTerm);
       const previousRank = previousRanking.findIndex((entry) => entry.student.id === studentId);
-      return { term: previousTerm, average, rank: previousRank < 0 ? "-" : String(previousRank + 1) };
+      return { term: Grades.TERMS.indexOf(previousTerm) + 1, average, rank: previousRank < 0 ? "-" : String(previousRank + 1) };
     });
     const passingCount = ranking.filter((entry) => entry.avg >= 10).length;
     const subjectsPassed = assessedRows.filter((row) => row.average >= 10).length;
     const subjectsToImprove = assessedRows.filter((row) => row.average < 10).map((row) => row.subject.name);
     const dash = "-";
+    const distinctionStatus = (minimum) => general === null ? dash : general >= minimum ? text.yes : text.no;
+    const honourRoll = distinctionStatus(12);
+    const encouragement = distinctionStatus(14);
+    const congratulations = distinctionStatus(16);
     const summaryHeading = (label, colSpan) => [{ text: label, colSpan, alignment: "center", bold: true }, ...Array.from({ length: colSpan - 1 }, () => ({}))];
     const summaryRows = [
       [...summaryHeading(text.resultsFor + " " + displayPeriod(periodLabel, english).toUpperCase(), 2), ...summaryHeading(text.averageSummary, 3), ...summaryHeading(text.classProfile, 2), ...summaryHeading(text.studentWork, 2), ...summaryHeading(text.studentConduct.toUpperCase(), 2)],
-      [text.studentAverage, general === null ? dash : general.toFixed(2) + " / 20", english ? "TERM" : "TRIM", english ? "RANK" : "RANG", english ? "AVG." : "MOY.", text.averageAtLeastTen, ranking.length ? String(passingCount) : dash, english ? "Honour roll" : "Tableau d'honneur", dash, english ? "Total absences" : "Absences totales", dash],
-      [text.classRank, scoped || rank < 0 ? dash : `${rank + 1} / ${ranking.length}`, previousTerms[0] ? displayPeriod(previousTerms[0].term, english) : dash, previousTerms[0]?.rank || dash, previousTerms[0]?.average == null ? dash : previousTerms[0].average.toFixed(2), text.classAverage, classAverage === null ? dash : classAverage.toFixed(2), "Encouragement", dash, english ? "Unjustified absences" : "Absences non justifiées", dash],
-      [text.totalPoints, assessedRows.length ? `${totalPoints.toFixed(2)} / ${(totalCoef * 20).toFixed(2)}` : dash, previousTerms[1] ? displayPeriod(previousTerms[1].term, english) : dash, previousTerms[1]?.rank || dash, previousTerms[1]?.average == null ? dash : previousTerms[1].average.toFixed(2), english ? "Pass rate" : "Taux de réussite", ranking.length ? `${(passingCount * 100 / ranking.length).toFixed(2)} %` : dash, english ? "Congratulations" : "Félicitations", dash, english ? "Exclusions" : "Exclusions", dash],
+      [text.studentAverage, general === null ? dash : general.toFixed(2) + " / 20", english ? "TERM" : "TRIM", english ? "RANK" : "RANG", english ? "AVG." : "MOY.", text.averageAtLeastTen, ranking.length ? String(passingCount) : dash, english ? "Honour roll" : "Tableau d'honneur", honourRoll, english ? "Total absences" : "Absences totales", dash],
+      [text.classRank, scoped || rank < 0 ? dash : `${rank + 1} / ${ranking.length}`, previousTerms[0] ? String(previousTerms[0].term) : dash, previousTerms[0]?.rank || dash, previousTerms[0]?.average == null ? dash : previousTerms[0].average.toFixed(2), text.classAverage, classAverage === null ? dash : classAverage.toFixed(2), "Encouragement", encouragement, english ? "Unjustified absences" : "Absences non justifiées", dash],
+      [text.totalPoints, assessedRows.length ? `${totalPoints.toFixed(2)} / ${(totalCoef * 20).toFixed(2)}` : dash, previousTerms[1] ? String(previousTerms[1].term) : dash, previousTerms[1]?.rank || dash, previousTerms[1]?.average == null ? dash : previousTerms[1].average.toFixed(2), english ? "Pass rate" : "Taux de réussite", ranking.length ? `${(passingCount * 100 / ranking.length).toFixed(2)} %` : dash, english ? "Congratulations" : "Félicitations", congratulations, english ? "Exclusions" : "Exclusions", dash],
       [text.totalCoefficients, assessedRows.length ? totalCoef.toFixed(1) : dash, dash, dash, dash, english ? "Highest average" : "Moyenne premier", ranking.length ? ranking[0].avg.toFixed(2) : dash, english ? "Work warning" : "Avertissement travail", dash, english ? "Conduct warning" : "Avertissement conduite", dash],
       [{ text: appreciationFromAvg(general, english).toUpperCase(), colSpan: 2, bold: true, alignment: "center" }, {}, dash, dash, dash, english ? "Lowest average" : "Moyenne dernier", ranking.length ? ranking[ranking.length - 1].avg.toFixed(2) : dash, english ? "Work reprimand" : "Blâme travail", dash, english ? "Conduct reprimand" : "Blâme conduite", dash],
     ];
