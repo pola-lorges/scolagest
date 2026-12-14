@@ -814,10 +814,10 @@ const Bulletins = (() => {
       [{ text: text.birth, style: "labelCell" }, { text: Utils.formatDate(s.dob) + (english ? " in " : " à ") + (s.pob || "-"), style: "valueCell" }, { text: text.repeating, style: "labelCell" }, { text: english ? "No" : "Non", style: "valueCell" }],
       [{ text: text.classTeacher, style: "labelCell" }, { text: mainTeacher ? mainTeacher.firstName + " " + mainTeacher.lastName : "-", style: "valueCell" }, { text: text.classSize, style: "labelCell" }, { text: scoped ? "-" : classStudents.length, style: "valueCell" }],
     ];
-    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23         11 24 29v4H10z" fill="#8192a8"/></svg>`;
+    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23  11  24 29v4H10z" fill="#8192a8"/></svg>`;
     const studentPhotoCell = {
       ...(studentPhoto ? { image: "studentPhoto" } : { svg: avatarSvg }),
-      fit: [68, 92], rowSpan: identityRows.length, alignment: "center", margin: [2, 2, 2, 2],
+      width: 76, height: 304 / 3, rowSpan: identityRows.length, alignment: "center", margin: [0, 0, 0, 0],
     };
     const identityRowsWithPhoto = identityRows.map((row, index) => index === 0
       ? [...row, studentPhotoCell]
@@ -832,7 +832,7 @@ const Bulletins = (() => {
         ]] }, layout: "noBorders", margin: [0, 0, 0, 2] },
         { text: text.academicYear + ": " + settings.currentYear, alignment: "center", fontSize: 7, margin: [0, 0, 0, 5] },
         { table: { widths: ["*"], body: [[{ text: text.report + " — " + displayPeriod(periodLabel, english).toUpperCase(), style: "bulletinTitle" }]] }, layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8, hLineColor: () => "222222", vLineColor: () => "222222", paddingTop: () => 2, paddingBottom: () => 2 }, margin: [70, 0, 70, 5] },
-        { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 7, margin: [0, 0, 0, 6] },
+        { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 7, margin: [0, 0, 0, 6], layout: { paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } },
         { table: { headerRows: 1, widths: bulletinColumnWidths, body }, fontSize: 6.2, layout: { hLineWidth: () => 0.45, vLineWidth: () => 0.45, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.2, paddingBottom: () => 2.2 } },
         { table: { widths: ["*", 48, 28, 22, 28, "*", 30, "*", 16, "*", 16], body: summaryRows }, fontSize: 6, layout: { paddingLeft: () => 1, paddingRight: () => 1, paddingTop: () => 1.3, paddingBottom: () => 1.3 }, margin: [0, 5, 0, 0] },
         { table: { widths: ["*"], body: [[{ text: "Dorénavant, consultez les bulletins de notes de vos enfants sur l'application ScolaGest", italics: true, alignment: "center" }]] }, fontSize: 6.2, layout: { paddingTop: () => 2, paddingBottom: () => 2 } },
@@ -843,8 +843,8 @@ const Bulletins = (() => {
       styles: {
         tableHeader: { bold: true, color: "#000000", fillColor: "#4abdec", alignment: "center" },
         bulletinTitle: { bold: true, fontSize: 11, alignment: "center" },
-        labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
-        valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
+        labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] },
+        valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] },
         summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" },
         emptyCell: { text: "", fillColor: "white", color: "black" },
       },
@@ -905,8 +905,8 @@ const Bulletins = (() => {
       const image = new Image();
       image.onload = () => {
         try {
-          const targetWidth = 272;
-          const targetHeight = 368;
+          const targetWidth = 300;
+          const targetHeight = 400;
           const targetRatio = targetWidth / targetHeight;
           const sourceWidth = image.naturalWidth;
           const sourceHeight = image.naturalHeight;

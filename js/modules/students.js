@@ -209,6 +209,137 @@ const Students = (() => {
     });
   }
 
+  function openPhotoCropper(source) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.className = "photo-crop-overlay";
+      overlay.innerHTML = `
+        <div class="photo-crop-modal" role="dialog" aria-modal="true" aria-labelledby="photoCropTitle">
+          <div class="photo-crop-header">
+            <h3 id="photoCropTitle">Recadrer la photo de l'élève</h3>
+            <button type="button" class="photo-crop-close" id="photoCropClose" aria-label="Fermer">✕</button>
+          </div>
+          <div class="photo-crop-body">
+            <div class="photo-crop-viewport" id="photoCropViewport">
+              <img id="photoCropImage" alt="Photo à recadrer" draggable="false">
+            </div>
+            <p class="photo-crop-help">Déplacez la photo avec la souris, puis ajustez le zoom.</p>
+            <label class="photo-crop-zoom" for="photoCropZoom">
+              <span>Zoom</span>
+              <input type="range" id="photoCropZoom" min="100" max="300" value="100">
+              <output id="photoCropZoomValue">100 %</output>
+            </label>
+          </div>
+          <div class="photo-crop-footer">
+            <button type="button" class="btn btn-secondary" id="photoCropCancel">Annuler</button>
+            <button type="button" class="btn" id="photoCropApply">Utiliser cette photo</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      const viewport = overlay.querySelector("#photoCropViewport");
+      const cropImage = overlay.querySelector("#photoCropImage");
+      const zoomInput = overlay.querySelector("#photoCropZoom");
+      const zoomValue = overlay.querySelector("#photoCropZoomValue");
+      let zoom = 1;
+      let offsetX = 0;
+      let offsetY = 0;
+      let pointerStart = null;
+      let baseScale = 1;
+      let finished = false;
+
+      const finish = (result) => {
+        if (finished) return;
+        finished = true;
+        overlay.remove();
+        resolve(result);
+      };
+      const updatePosition = () => {
+        if (!cropImage.naturalWidth || !cropImage.naturalHeight) return;
+        const renderedWidth = cropImage.naturalWidth * baseScale * zoom;
+        const renderedHeight = cropImage.naturalHeight * baseScale * zoom;
+        const maxX = Math.max(0, (renderedWidth - viewport.clientWidth) / 2);
+        const maxY = Math.max(0, (renderedHeight - viewport.clientHeight) / 2);
+        offsetX = Math.max(-maxX, Math.min(maxX, offsetX));
+        offsetY = Math.max(-maxY, Math.min(maxY, offsetY));
+        cropImage.style.width = `${renderedWidth}px`;
+        cropImage.style.height = `${renderedHeight}px`;
+        cropImage.style.left = `${(viewport.clientWidth - renderedWidth) / 2 + offsetX}px`;
+        cropImage.style.top = `${(viewport.clientHeight - renderedHeight) / 2 + offsetY}px`;
+      };
+      const setZoom = (value) => {
+        zoom = Math.max(1, Math.min(3, value));
+        zoomInput.value = String(Math.round(zoom * 100));
+        zoomValue.value = `${Math.round(zoom * 100)} %`;
+        updatePosition();
+      };
+
+      cropImage.onload = () => {
+        baseScale = Math.max(viewport.clientWidth / cropImage.naturalWidth, viewport.clientHeight / cropImage.naturalHeight);
+        updatePosition();
+      };
+      cropImage.onerror = () => {
+        Utils.toast("Image illisible", "error");
+        finish(null);
+      };
+      cropImage.src = source;
+
+      viewport.addEventListener("pointerdown", (event) => {
+        viewport.setPointerCapture?.(event.pointerId);
+        pointerStart = { x: event.clientX, y: event.clientY, offsetX, offsetY };
+        viewport.classList.add("is-dragging");
+      });
+      viewport.addEventListener("pointermove", (event) => {
+        if (!pointerStart) return;
+        offsetX = pointerStart.offsetX + event.clientX - pointerStart.x;
+        offsetY = pointerStart.offsetY + event.clientY - pointerStart.y;
+        updatePosition();
+      });
+      const stopDragging = () => {
+        pointerStart = null;
+        viewport.classList.remove("is-dragging");
+      };
+      viewport.addEventListener("pointerup", stopDragging);
+      viewport.addEventListener("pointercancel", stopDragging);
+      viewport.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        setZoom(zoom + (event.deltaY < 0 ? 0.1 : -0.1));
+      }, { passive: false });
+      zoomInput.addEventListener("input", () => setZoom(Number(zoomInput.value) / 100));
+
+      overlay.querySelector("#photoCropCancel").addEventListener("click", () => finish(null));
+      overlay.querySelector("#photoCropClose").addEventListener("click", () => finish(null));
+      overlay.addEventListener("click", (event) => { if (event.target === overlay) finish(null); });
+      overlay.querySelector("#photoCropApply").addEventListener("click", () => {
+        if (!cropImage.naturalWidth || !cropImage.naturalHeight) return;
+        const scale = baseScale * zoom;
+        const left = (viewport.clientWidth - cropImage.naturalWidth * scale) / 2 + offsetX;
+        const top = (viewport.clientHeight - cropImage.naturalHeight * scale) / 2 + offsetY;
+        const canvas = document.createElement("canvas");
+        canvas.width = 300;
+        canvas.height = 400;
+        const context = canvas.getContext("2d");
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(
+          cropImage,
+          -left / scale,
+          -top / scale,
+          viewport.clientWidth / scale,
+          viewport.clientHeight / scale,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+        finish(canvas.toDataURL("image/jpeg", 0.9));
+      });
+    });
+  }
+
   function openForm(id) {
     const editing = !!id;
     const s = editing ? Storage.get("students", id) : null;
@@ -220,9 +351,13 @@ const Students = (() => {
       bodyHtml: `
         <form id="studentForm">
           <div class="form-grid">
-            <div class="field full" style="display:flex;align-items:center;gap:14px;">
+            <div class="field full student-photo-field">
               <img id="photoPreview" class="avatar-lg" src="${Utils.safeImageSrc(s?.photo, placeholderPhoto())}">
-              <input type="file" id="photoInput" accept="image/*">
+              <div class="student-photo-actions">
+                <input type="file" id="photoInput" accept="image/png,image/jpeg,image/webp">
+                <button type="button" class="btn btn-sm btn-secondary" id="recropPhoto" ${s?.photo ? "" : "disabled"}>Recadrer la photo actuelle</button>
+                <small class="text-muted">Cadre portrait 3:4 — résultat 300×400 px.</small>
+              </div>
             </div>
             <div class="field"><label>Matricule *</label><input type="text" id="fMatricule" value="${Utils.escapeHtml(s?.matricule || genMatricule())}" required></div>
             <div class="field"><label>Statut</label>
@@ -256,11 +391,31 @@ const Students = (() => {
       `,
       onMount: (overlay) => {
         let photoData = s?.photo || "";
-        overlay.querySelector("#photoInput").addEventListener("change", async (e) => {
+        const photoPreview = overlay.querySelector("#photoPreview");
+        const photoInput = overlay.querySelector("#photoInput");
+        const recropButton = overlay.querySelector("#recropPhoto");
+        const applyPhoto = async (source) => {
+          const cropped = await openPhotoCropper(source);
+          if (!cropped) return false;
+          photoData = cropped;
+          photoPreview.src = cropped;
+          recropButton.disabled = false;
+          return true;
+        };
+        photoInput.addEventListener("change", async (e) => {
           const file = e.target.files[0];
           if (!file) return;
-          photoData = await Utils.readImageAsDataURL(file);
-          overlay.querySelector("#photoPreview").src = Utils.safeImageSrc(photoData, placeholderPhoto());
+          try {
+            const source = await Utils.readImageAsDataURL(file, { maxSide: 1200, quality: 0.95 });
+            await applyPhoto(source);
+          } catch (error) {
+            // La lecture de l'image affiche déjà le message adapté à l'utilisateur.
+          } finally {
+            photoInput.value = "";
+          }
+        });
+        recropButton.addEventListener("click", () => {
+          if (photoData) applyPhoto(photoData);
         });
         overlay.querySelector("#cancelForm").addEventListener("click", Utils.closeModal);
         overlay.querySelector("#saveStudent").addEventListener("click", () => {
