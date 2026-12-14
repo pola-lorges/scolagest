@@ -401,9 +401,29 @@ const Bulletins = (() => {
     });
     const rowsByGroup = Object.fromEntries(Object.keys(groupLabels).map((group) => [group, rows.filter((row) => subjectGroup(row.subj.name, c?.name) === group).sort((a, b) => compareBulletinSubjects(a, b, c?.name))]));
 
-    const general = Grades.studentGeneralAverage(studentId, classId, term, sequence);
-    const ranking = scoped ? [] : Grades.classRanking(classId, term, sequence);
-    const rank = ranking.findIndex((r) => r.student.id === studentId);
+    const summaryContent = buildBulletinPdfDefinition(studentId, classId, term, sequence).content.slice(5);
+    const renderSummaryCell = (cell) => {
+      if (typeof cell !== "object" || cell === null) return Utils.escapeHtml(cell ?? "");
+      if (cell.stack) return cell.stack.map(renderSummaryCell).join("<br>");
+      return Utils.escapeHtml(cell.text ?? "");
+    };
+    const summaryHtml = summaryContent.map((item) => {
+      if (item.columns) return `<div style="display:flex;justify-content:space-between;font-size:10px;font-style:italic;">${item.columns.map((column) => `<span>${renderSummaryCell(column)}</span>`).join("")}</div>`;
+      if (!item.table) return `<div style="text-align:center;font-size:10px;font-style:italic;">${renderSummaryCell(item)}</div>`;
+      const columnWidths = item.table.widths.length === 11 ? [15.9, 9.3, 5.4, 4.3, 5.4, 15.9, 5.8, 15.9, 3.1, 15.9, 3.1] : [];
+      const columns = columnWidths.length ? `<colgroup>${columnWidths.map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
+      const rows = item.table.body.map((row, rowIndex) => {
+        let skip = 0;
+        return `<tr>${row.map((cell) => {
+          if (skip) { skip--; return ""; }
+          const span = typeof cell === "object" && cell !== null ? cell.colSpan || 1 : 1;
+          skip = span - 1;
+          const height = item.table.widths.length === 3 && rowIndex === 1 ? "height:60px;vertical-align:top;" : "";
+          return `<td colspan="${span}" style="padding:3px 2px;font-size:10px;overflow-wrap:anywhere;text-align:center;${height}">${renderSummaryCell(cell)}</td>`;
+        }).join("")}</tr>`;
+      }).join("");
+      return `<table style="table-layout:fixed;border-collapse:collapse;">${columns}${rows}</table>`;
+    }).join("");
 
     return `
       <div class="bulletin">
@@ -464,20 +484,7 @@ const Bulletins = (() => {
             <tr class="bulletin-group-total"><td colspan="4"><strong>${groupLabels[group]}</strong></td><td><strong>${totalCoefficient.toFixed(1)}</strong></td><td></td><td><strong>${text.groupAverage} ${groupAverage !== null ? groupAverage.toFixed(2) + " / 20" : "-"}</strong></td></tr></tbody>`;
           }).join("")}
         </table></div>
-        <hr class="sep">
-        <div class="form-grid">
-          <div><strong>${text.overallAverage}:</strong> ${general !== null ? general.toFixed(2) : "-"} /20</div>
-          ${scoped ? "" : `<div><strong>${text.classRank}:</strong> ${rank >= 0 ? rank + " / " + ranking.length : "-"}</div>`}
-          <div><strong>${text.overallAssessment}:</strong> ${appreciationFromAvg(general, english)}</div>
-          <div><strong>${text.studentConduct}:</strong> ${general !== null && general >= 10 ? text.satisfactory : text.needsImprovement}</div>
-          <div><strong>${text.councilAssessment}:</strong> ${appreciationFromAvg(general, english)}</div>
-          <div><strong>${text.promotionDecision}:</strong> ${general !== null && general >= 10 ? text.promoted : text.repeat}</div>
-        </div>
-        <p style="margin-top:18px;font-size:11px;">${text.reportNotice}</p>
-        <div class="signature-row">
-          <div>${text.classTeacherSignature}</div>
-          <div>${text.principalSignature}</div>
-        </div>
+        <div style="margin-top:6px;overflow-x:auto;"><div style="min-width:680px;">${summaryHtml}</div></div>
       </div>
     `;
   }
@@ -816,12 +823,28 @@ const Bulletins = (() => {
         { text: groupAverage === null ? "-" : groupAverage.toFixed(2) + " / 20", bold: true, fillColor: "#4abdec", color: "#000000" }, { text: "", style: "emptyCell", fillColor: "#4abdec", color: "#000000" },
       ]);
     });
-    const totalCoef = subjects.reduce((sum, subject) => sum + Storage.subjectCoefficient(classId, subject.id), 0);
-    const totalPoints = subjects.reduce((sum, subject) => {
-      const average = averageForSubject(subject.id);
-      return sum + (average === null ? 0 : average * Storage.subjectCoefficient(classId, subject.id));
-    }, 0);
-    const decision = general !== null && general >= 10 ? text.promoted : text.repeat;
+    const assessedRows = Object.values(rowsByGroup).flat().filter((row) => row.average !== null);
+    const totalCoef = assessedRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
+    const totalPoints = assessedRows.reduce((sum, row) => sum + row.average * row.coefficient, 0);
+    const previousTerms = Grades.TERMS.slice(0, Math.max(0, Grades.TERMS.indexOf(term))).map((previousTerm) => {
+      const average = termGeneralAverage(studentId, classId, previousTerm);
+      const previousRanking = scoped ? [] : termClassRanking(classId, previousTerm);
+      const previousRank = previousRanking.findIndex((entry) => entry.student.id === studentId);
+      return { term: previousTerm, average, rank: previousRank < 0 ? "-" : String(previousRank + 1) };
+    });
+    const passingCount = ranking.filter((entry) => entry.avg >= 10).length;
+    const subjectsPassed = assessedRows.filter((row) => row.average >= 10).length;
+    const subjectsToImprove = assessedRows.filter((row) => row.average < 10).map((row) => row.subject.name);
+    const dash = "-";
+    const summaryHeading = (label, colSpan) => [{ text: label, colSpan, alignment: "center", bold: true }, ...Array.from({ length: colSpan - 1 }, () => ({}))];
+    const summaryRows = [
+      [...summaryHeading(text.resultsFor + " " + displayPeriod(periodLabel, english).toUpperCase(), 2), ...summaryHeading(text.averageSummary, 3), ...summaryHeading(text.classProfile, 2), ...summaryHeading(text.studentWork, 2), ...summaryHeading(text.studentConduct.toUpperCase(), 2)],
+      [text.studentAverage, general === null ? dash : general.toFixed(2) + " / 20", english ? "TERM" : "TRIM", english ? "RANK" : "RANG", english ? "AVG." : "MOY.", text.averageAtLeastTen, ranking.length ? String(passingCount) : dash, english ? "Honour roll" : "Tableau d'honneur", dash, english ? "Total absences" : "Absences totales", dash],
+      [text.classRank, scoped || rank < 0 ? dash : `${rank + 1} / ${ranking.length}`, previousTerms[0] ? displayPeriod(previousTerms[0].term, english) : dash, previousTerms[0]?.rank || dash, previousTerms[0]?.average == null ? dash : previousTerms[0].average.toFixed(2), text.classAverage, classAverage === null ? dash : classAverage.toFixed(2), "Encouragement", dash, english ? "Unjustified absences" : "Absences non justifiées", dash],
+      [text.totalPoints, assessedRows.length ? `${totalPoints.toFixed(2)} / ${(totalCoef * 20).toFixed(2)}` : dash, previousTerms[1] ? displayPeriod(previousTerms[1].term, english) : dash, previousTerms[1]?.rank || dash, previousTerms[1]?.average == null ? dash : previousTerms[1].average.toFixed(2), english ? "Pass rate" : "Taux de réussite", ranking.length ? `${(passingCount * 100 / ranking.length).toFixed(2)} %` : dash, english ? "Congratulations" : "Félicitations", dash, english ? "Exclusions" : "Exclusions", dash],
+      [text.totalCoefficients, assessedRows.length ? totalCoef.toFixed(1) : dash, dash, dash, dash, english ? "Highest average" : "Moyenne premier", ranking.length ? ranking[0].avg.toFixed(2) : dash, english ? "Work warning" : "Avertissement travail", dash, english ? "Conduct warning" : "Avertissement conduite", dash],
+      [{ text: appreciationFromAvg(general, english).toUpperCase(), colSpan: 2, bold: true, alignment: "center" }, {}, dash, dash, dash, english ? "Lowest average" : "Moyenne dernier", ranking.length ? ranking[ranking.length - 1].avg.toFixed(2) : dash, english ? "Work reprimand" : "Blâme travail", dash, english ? "Conduct reprimand" : "Blâme conduite", dash],
+    ];
     const identityRows = [
       [{ text: text.studentName, style: "labelCell" }, { text: s.firstName + " " + s.lastName, style: "valueCell" }, { text: text.class, style: "labelCell" }, { text: c?.name || "-", style: "valueCell" }],
       [{ text: text.studentId, style: "labelCell" }, { text: s.matricule || "-", style: "valueCell" }, { text: text.gender, style: "labelCell" }, { text: displayGender(s.gender, english), style: "valueCell" }],
@@ -848,11 +871,10 @@ const Bulletins = (() => {
         { table: { widths: ["*"], body: [[{ text: text.report + " — " + displayPeriod(periodLabel, english).toUpperCase(), style: "bulletinTitle" }]] }, layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8, hLineColor: () => "222222", vLineColor: () => "222222", paddingTop: () => 2, paddingBottom: () => 2 }, margin: [70, 0, 70, 5] },
         { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 6.5, margin: [0, 0, 0, 5] },
         { table: { headerRows: 1, widths: bulletinColumnWidths, body }, fontSize: 5.7, layout: { hLineWidth: () => 0.45, vLineWidth: () => 0.45, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.2, paddingBottom: () => 2.2 } },
-        { table: { widths: ["*", 65, 65, 65], body: [[{ text: text.resultsFor + " " + displayPeriod(periodLabel, english).toUpperCase(), style: "summaryHeader", colSpan: 4 }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }], [text.studentAverage, general === null ? "-" : general.toFixed(2) + " / 20", text.classRank, scoped ? "-" : rank >= 0 ? rank + 1 + " / " + ranking.length : "-"], [text.totalPoints, totalPoints.toFixed(2), text.totalCoefficients, totalCoef.toFixed(1)], [text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2), text.overallRating, appreciationFromAvg(general, english)]] }, fontSize: 6.5, margin: [0, 6, 0, 4] },
-        { table: { widths: ["*", 75, "*", 75], body: [[{ text: text.averageSummary, style: "summaryHeader" }, { text: "", style: "emptyCell" }, { text: text.classProfile, style: "summaryHeader" }, { text: "", style: "emptyCell" }], [text.averageAtLeastTen, general !== null && general >= 10 ? text.yes : text.no, text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2)], [text.studentAchievement, general !== null && general >= 10 ? text.encouraging : text.needsImprovement, text.councilDecision, decision]] }, fontSize: 6.5, margin: [0, 0, 0, 5] },
-        { table: { widths: ["*", "*", "*"], body: [[{ text: text.studentWork, style: "summaryHeader" }, { text: text.studentConduct.toUpperCase(), style: "summaryHeader" }, { text: text.councilDecision.toUpperCase(), style: "summaryHeader" }], [general !== null && general >= 10 ? text.satisfactory : text.needsImprovement, english ? "No remarks" : "Aucune remarque", decision]] }, fontSize: 6.5, margin: [0, 0, 0, 8] },
-        { text: text.reportNotice, italics: true, alignment: "center", fontSize: 6.5, margin: [0, 2, 0, 18] },
-        { table: { widths: ["*", "*", "*"], body: [[{ text: text.parentSignature, alignment: "center", bold: true }, { text: text.averageObtainedIn + " " + subjects.filter((subject) => { const average = averageForSubject(subject.id); return average !== null && average >= 10; }).length + " " + text.subjects, alignment: "center", bold: true }, { text: text.principalSignature, alignment: "center", bold: true }], [{ text: "", margin: [0, 26, 0, 0] }, { text: general !== null && general >= 10 ? (english ? "HONOUR ROLL" : "TABLEAU D'HONNEUR") : (english ? "MORE EFFORT IS NEEDED" : "UN EFFORT SUPPLEMENTAIRE EST NECESSAIRE"), alignment: "center", margin: [0, 26, 0, 0] }, { text: text.principal, alignment: "center", margin: [0, 26, 0, 0] }]] }, fontSize: 6.5, margin: [0, 0, 0, 4] },
+        { table: { widths: ["*", 48, 28, 22, 28, "*", 30, "*", 16, "*", 16], body: summaryRows }, fontSize: 5.3, layout: { paddingLeft: () => 1, paddingRight: () => 1, paddingTop: () => 1, paddingBottom: () => 1 }, margin: [0, 4, 0, 0] },
+        { table: { widths: ["*"], body: [[{ text: "Dorénavant, consultez les bulletins de notes de vos enfants sur l'application ScolaGest", italics: true, alignment: "center" }]] }, fontSize: 5.5, layout: { paddingTop: () => 1, paddingBottom: () => 1 } },
+        { table: { widths: ["*", "*", "*"], body: [[{ text: english ? "PARENT'S VISA" : "VISA DU PARENT", alignment: "center" }, { text: english ? "CLASS COUNCIL DECISION" : "DECISION DU CONSEIL DE CLASSE", alignment: "center" }, { text: english ? "PRINCIPAL'S VISA" : "VISA DU CHEF D'ETABLISSEMENT", alignment: "center" }], [{ text: "", margin: [0, 35, 0, 0] }, { stack: [{ text: assessedRows.length ? `${text.averageObtainedIn} ${subjectsPassed}/${assessedRows.length} ${text.subjects}` : dash, bold: true }, ...(subjectsToImprove.length ? [{ text: (english ? "EFFORT NEEDED IN: " : "UN EFFORT S'IMPOSE EN : ") + subjectsToImprove.join(", "), bold: true, margin: [0, 8, 0, 0] }] : [])], alignment: "center" }, { text: text.principal, alignment: "center", margin: [0, 8, 0, 0] }]] }, fontSize: 5.8, layout: { paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 1, paddingBottom: () => 1 } },
+        { columns: [{ text: "", width: "*" }, { text: text.reportNotice, width: "auto", alignment: "center" }, { text: new Date().toLocaleString(english ? "en-GB" : "fr-FR"), width: "*", alignment: "right" }], italics: true, fontSize: 5.5, margin: [0, 2, 0, 0] },
         { text: text.legend, alignment: "center", fontSize: 5.5, margin: [0, 4, 0, 0] },
       ],
       styles: {

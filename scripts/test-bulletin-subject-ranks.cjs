@@ -46,6 +46,7 @@ const preview = { innerHTML: "" };
 const container = { innerHTML: "", querySelector: (selector) => controls.get(selector) || { addEventListener: () => {} } };
 const definitions = [];
 const studentPhotoCropCalls = [];
+let scopedStudentIds = null;
 const pdfText = (definition) => definition.content.flatMap((item) => item.text ? [item.text] : item.table?.body?.flatMap((row) => row.flatMap((cell) => typeof cell === "string" ? [cell] : [cell.text, ...(cell.stack || []).map((entry) => entry.text)].filter((value) => typeof value === "string"))) || []).join(" ");
 class TestImage {
   naturalWidth = 100;
@@ -78,7 +79,7 @@ const context = {
     subjectCoefficient: () => 1,
     logAction: async () => {},
   },
-  Auth: { scopedStudentIds: () => null },
+  Auth: { scopedStudentIds: () => scopedStudentIds },
   Permissions: { canEdit: () => true },
   Utils: {
     compareFrenchNames: (left, right) => String(left).localeCompare(String(right)),
@@ -190,7 +191,7 @@ async function main() {
     await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
     await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
     assert.ok(preview.innerHTML.includes("STUDENT REPORT"), `${classId}: English report title`);
-    assert.ok(preview.innerHTML.includes("Overall average"), `${classId}: English summary`);
+    assert.ok(preview.innerHTML.includes("Student average"), `${classId}: English summary`);
     assert.ok(preview.innerHTML.includes("data:image/svg+xml"), `${classId}: preview avatar fallback`);
     const definition = definitions.at(-1);
     assert.equal(definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "Subject").table.body[0][0].text, "Subject");
@@ -247,7 +248,7 @@ async function main() {
     await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
     assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: preview categories`);
     assert.ok(preview.innerHTML.includes("BULLETIN DE NOTES"), `${classCase.name}: French report title`);
-    assert.ok(preview.innerHTML.includes("Moyenne générale"), `${classCase.name}: French summary`);
+    assert.ok(preview.innerHTML.includes("Moyenne de l&#39;élève") || preview.innerHTML.includes("Moyenne de l'élève"), `${classCase.name}: French summary`);
     assert.ok(!preview.innerHTML.includes("Student report"), `${classCase.name}: no English report title`);
     assert.equal(preview.innerHTML.includes("Espagnol"), classCase.language === "Espagnol", `${classCase.name}: Spanish assignment`);
     assert.equal(preview.innerHTML.includes("Allemand"), classCase.language === "Allemand", `${classCase.name}: German assignment`);
@@ -351,6 +352,56 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(termTable[0].slice(2, 4).map((cell) => cell.text))), ["Sequence 5 /20", "Term average /20"]);
   termMath = termTable.find((row) => row[0]?.text === "Mathematics");
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 4))), ["8.00", "8.00"]);
+
+  const summary = definitions.at(-1).content[5].table.body;
+  assert.deepEqual(Array.from(summary[0], (cell) => cell.colSpan).filter(Boolean), [2, 3, 2, 2, 2]);
+  assert.equal(summary[1][1], "8.00 / 20");
+  assert.equal(summary[2][2], "Term 1");
+  assert.equal(summary[2][4], "8.00");
+  assert.equal(summary[3][2], "Term 2");
+  assert.equal(summary[3][4], "14.00");
+  assert.equal(summary[3][1], "8.00 / 20.00");
+  assert.equal(summary[4][1], "1.0");
+  assert.equal(summary[1][8], "-");
+  assert.equal(summary[1][10], "-");
+  assert.equal(definitions.at(-1).content[6].table.body[0][0].text, "Dorénavant, consultez les bulletins de notes de vos enfants sur l'application ScolaGest");
+  assert.equal(definitions.at(-1).content[7].table.widths.length, 3);
+  assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "AVERAGE OBTAINED IN 0/1 SUBJECT(S)");
+
+  scopedStudentIds = ["target"];
+  await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+  const scopedSummary = definitions.at(-1).content[5].table.body;
+  assert.equal(scopedSummary[2][1], "-");
+  assert.equal(scopedSummary[2][3], "-");
+  assert.equal(scopedSummary[2][4], "8.00");
+  assert.ok(scopedSummary.slice(1).every((row) => row[6] === "-"));
+  scopedStudentIds = null;
+
+  const stressSubjects = [...middleSubjects, secondSubjects[1]];
+  data.classes.push({ id: "stress", name: "4ème Esp", subjectTeachers: stressSubjects.map((subject) => ({ subjectId: subject.id })) });
+  data.students.push({ id: "stress-student", classId: "stress", firstName: "Test", lastName: "Eleve" });
+  data.grades.push(...stressSubjects.map((subject) => ({ studentId: "stress-student", subjectId: subject.id, term: "Trimestre 3", sequence: "Séquence 5", type: "Évaluation harmonisée", value: 8, max: 20 })));
+  controls.get("#bClass").value = "stress";
+  controls.get("#bStudent").value = "stress-student";
+  await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+  assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "A LA MOYENNE DANS 0/16 MATIERE(S)");
+  assert.ok(definitions.at(-1).content[7].table.body[1][1].stack[1].text.includes("Correction orthographique"));
+
+  if (process.env.PDFMAKE_PATH) {
+    const pdfMake = require(path.join(process.env.PDFMAKE_PATH, "build/pdfmake.js"));
+    pdfMake.vfs = require(path.join(process.env.PDFMAKE_PATH, "build/vfs_fonts.js")).pdfMake.vfs;
+    for (const [index, definition] of definitions.entries()) {
+      definition.content[0].table.body[0][1] = { text: "" };
+      const photo = definition.content[3].table.body[0][4];
+      if (photo.image) definition.content[3].table.body[0][4] = { text: "", rowSpan: 4 };
+      delete definition.images;
+      const pages = await new Promise((resolve) => pdfMake.createPdf(definition)._getPages({}, resolve));
+      assert.equal(pages.length, 1, `bulletin ${index + 1}: single page`);
+      for (const entry of pages[0].items.filter((item) => item.type === "line")) {
+        assert.ok(entry.item.x >= 0 && entry.item.x + entry.item.getWidth() <= pages[0].pageSize.width, `bulletin ${index + 1}: text stays within the page`);
+      }
+    }
+  }
 
   console.log("Form 1 and middle-school categories, requested language streams, and bulletin output: OK");
 }
