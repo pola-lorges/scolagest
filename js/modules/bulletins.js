@@ -601,144 +601,111 @@ const Bulletins = (() => {
   function buildHonorRollDefinition(student, classItem, term, average, logo) {
     const settings = Storage.db().settings;
     const bulletinSettings = settings.bulletin || {};
-    const scoped = Auth.scopedStudentIds();
-    const isCongratulations = average >= 14;
-    const teachers = Storage.all("teachers");
-    const mainTeacher = teachers.find((teacher) => teacher.id === classItem.mainTeacherId);
-    const date = new Date().toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" });
+    const institution = institutionNames(bulletinSettings, settings);
+    const averageNumber = Number(average);
+    const encouragement = averageNumber >= 14;
+    const congratulations = averageNumber >= 16;
+    const now = new Date();
+    const frenchDate = now.toLocaleDateString("fr-FR");
+    const englishDate = now.toLocaleDateString("en-GB");
+    const fieldLine = (label, value, trailing = "") => ({
+      columns: [
+        { text: label, width: "auto" },
+        { canvas: [{ type: "line", x1: 0, y1: 12, x2: 0, y2: 12 }], width: 8 },
+        { stack: [{ text: value || "-", bold: true, italics: true, alignment: "center", fontSize: 16 }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: 430, y2: 0, lineWidth: 0.6 }], margin: [0, -2, 0, 0] }], width: "*" },
+        ...(trailing ? [{ text: trailing, width: "auto" }] : []),
+      ],
+      margin: [0, 2, 0, 1],
+    });
+    const headerStack = (english) => [
+      { text: english ? "REPUBLIC OF CAMEROON" : "RÉPUBLIQUE DU CAMEROUN", bold: true, fontSize: 10 },
+      { text: english ? "PEACE - WORK - FATHERLAND" : "PAIX - TRAVAIL - PATRIE", bold: true, fontSize: 8, margin: [0, 4, 0, 0] },
+      { text: english ? "MINISTRY OF SECONDARY EDUCATION" : (bulletinSettings.ministry || "MINISTÈRE DES ENSEIGNEMENTS SECONDAIRES"), fontSize: 8, margin: [0, 9, 0, 0] },
+      { text: english ? "REGIONAL DELEGATION OF THE CENTRE" : "DÉLÉGATION RÉGIONALE DU CENTRE", fontSize: 8, margin: [0, 4, 0, 0] },
+      { text: english ? "DIVISIONAL DELEGATION OF MFOUNDI" : "DÉLÉGATION DÉPARTEMENTALE DU MFOUNDI", fontSize: 8, margin: [0, 4, 0, 0] },
+      { text: english ? institution.english : institution.french, bold: true, fontSize: 11, margin: [0, 8, 0, 0] },
+      { text: `${english ? "PO BOX" : "B.P."} : ${bulletinSettings.address || "YDE"} - ${english ? "Phone" : "Tél."} : ${bulletinSettings.phone || ""}`, fontSize: 8, margin: [0, 6, 0, 0] },
+    ];
+    const checkboxLine = (checked, label) => ({
+      columns: [
+        { text: label, italics: true, width: 145, fontSize: 10 },
+        { canvas: [{ type: "rect", x: 0, y: 0, w: 15, h: 15, lineWidth: 1.2, lineColor: "000000" }, ...(checked ? [
+          { type: "line", x1: 3, y1: 7, x2: 7, y2: 11, lineWidth: 1.4, lineColor: "16834b" },
+          { type: "line", x1: 7, y1: 11, x2: 13, y2: 3, lineWidth: 1.4, lineColor: "16834b" },
+        ] : [])], width: 18 },
+      ],
+      margin: [0, 3, 0, 3],
+    });
     return {
       pageSize: "A4",
-      pageMargins: [28, 28, 28, 28],
+      pageOrientation: "landscape",
+      pageMargins: [38, 24, 38, 24],
+      defaultStyle: { font: "Roboto", fontSize: 10, color: "111111" },
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       background: () => ({
         canvas: [
-          { type: "rect", x: 14, y: 14, w: 567, h: 813, lineWidth: 4, lineColor: "16834b" },
-          { type: "rect", x: 21, y: 21, w: 553, h: 799, lineWidth: 4, lineColor: "ed1c24" },
-          { type: "rect", x: 28, y: 28, w: 539, h: 785, lineWidth: 4, lineColor: "ffd900" },
+          { type: "rect", x: 12, y: 12, w: 817.9, h: 571.3, lineWidth: 4, lineColor: "16834b" },
+          { type: "rect", x: 19, y: 19, w: 803.9, h: 557.3, lineWidth: 3, lineColor: "ed1c24" },
+          { type: "rect", x: 26, y: 26, w: 789.9, h: 543.3, lineWidth: 2, lineColor: "ffd900" },
         ],
       }),
       content: [
-        { table: { widths: ["*", 80, "*"], body: [[
-          { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 7 }, { text: bulletinSettings.ministry || "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 7 }, { text: "DELEGATION REGIONALE DU CENTRE", fontSize: 7 }, { text: "DELEGATION DEPARTEMENTALE DU MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tél. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-          logo ? { image: "establishmentLogo", width: 68, alignment: "center", margin: [0, 18, 0, 0] } : { text: "", style: "emptyCell" },
-          { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 7 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 7 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 7 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "PO BOX : YDE - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-        ]] }, layout: "noBorders", margin: [12, 8, 12, 30] },
-        { text: "Tableau d’Honneur / HONOUR ROLL", style: "honorTitle", margin: [0, 0, 0, 22] },
-        { text: "Le conseil de classe, en vertu des pouvoirs qui lui sont conférés décerne le tableau d’honneur", alignment: "center", fontSize: 10, margin: [0, 0, 0, 4] },
-        { text: "By virtue of the power conferred to it, the class council awards an honour roll", alignment: "center", italics: true, fontSize: 10, margin: [0, 0, 0, 26] },
-        { text: [{ text: "A l’élève : ", italics: false }, { text: student.firstName + " " + student.lastName, bold: true, italics: true }, { text: "                                      Matricule : " }, { text: student.matricule || "-", bold: true, italics: true }], fontSize: 12, margin: [20, 0, 20, 18] },
-        { text: [{ text: "Né(e) le    " }, { text: Utils.formatDate(student.dob), bold: true, italics: true }, { text: "                 à    " }, { text: student.pob || "-", bold: true, italics: true }, { text: "       de la classe de    " }, { text: classItem.name, bold: true, italics: true }], fontSize: 12, margin: [20, 0, 20, 20] },
-        { text: [{ text: "Pour son travail durant l’année scolaire    " }, { text: settings.currentYear, bold: true, italics: true }], fontSize: 12, margin: [20, 0, 20, 28] },
+        { table: { widths: ["*", 94, "*"], body: [[
+          { stack: headerStack(false), alignment: "center" },
+          logo ? { image: "establishmentLogo", fit: [86, 86], alignment: "center", margin: [0, 8, 0, 0] } : { text: "" },
+          { stack: headerStack(true), alignment: "center" },
+        ]] }, layout: "noBorders", margin: [2, 0, 2, 18] },
         { columns: [
-          { stack: [{ text: "Moyenne obtenue", fontSize: 12 }, { text: average.toFixed(2).replace(".", ","), style: "averageValue" }, { text: "Average obtained", italics: true, fontSize: 9 },
-          { text: "Mention", fontSize: 12, margin: [0, 4, 0, 0] }, { text: isCongratulations ? "Félicitations" : "Encouragements", bold: true, fontSize: 12, color: isCongratulations ? "green" : "orange" }] },
-          { stack: [{ text: "Average", fontSize: 12 }, { text: average.toFixed(2), style: "averageValue" }, { text: "Mention", fontSize: 12, margin: [0, 4, 0, 0] }, { text: isCongratulations ? "Congratulations" : "Encouragements", bold: true, fontSize: 12, color: isCongratulations ? "green" : "orange" }] },
-        ]},
-        { text: "Fait à Yaoundé, le " + date, fontSize: 10, margin: [0, 10, 0, 0], alignment: "right" },
-        { text: "Issued in Yaoundé, on " + date, fontSize: 10, margin: [0, 10, 0, 0], alignment: "right", italics: true },
-        { text: "Signatures :", style: "signaturesTitle", margin: [0, 18, 0, 6] },
+          { text: "Tableau d’Honneur /", bold: true, italics: true, fontSize: 25, color: "16469d", alignment: "right", width: "*" },
+          { text: " HONOUR ROLL", bold: true, italics: true, fontSize: 19, color: "000000", width: "*", margin: [0, 5, 0, 0] },
+        ], margin: [0, 0, 0, 6] },
+        { text: "Le conseil de classe, en vertu des pouvoirs qui lui sont conférés décerne le tableau d’honneur", alignment: "center", fontSize: 13, margin: [0, 0, 0, 2] },
+        { text: "By virtue of the power conferred to it, the class council awards an honour roll", alignment: "center", italics: true, fontSize: 12, margin: [0, 0, 0, 12] },
+        { table: { widths: ["*", 235], body: [[
+          { stack: [fieldLine("A l’élève :", (student.firstName + " " + student.lastName).toUpperCase())], margin: [30, 0, 0, 0] },
+          { stack: [
+            { text: "Matricule", fontSize: 11 },
+            { text: student.matricule || "-", bold: true, italics: true, fontSize: 16, margin: [15, -12, 0, 0], alignment: "center" },
+            { canvas: [{ type: "line", x1: 0, y1: 0, x2: 210, y2: 0, lineWidth: 0.6 }] },
+          ], margin: [0, 0, 25, 0] },
+        ]] }, layout: "noBorders" },
         { columns: [
-          { text: "Professeur Principal", style: "signaturesSubtitle", margin: [0, 0, 0, 4] },
-          { text: "Class Teacher", style: "signaturesSubtitle", margin: [0, 0, 0, 4], alignment: "center" },
-          { text: "Chef d'Établissement", style: "signaturesSubtitle", margin: [0, 0, 0, 4], alignment: "right" },
-        ]},
+          { stack: [{ text: "To the student", italics: true, fontSize: 9 }], width: "*", margin: [30, -2, 0, 3] },
+          { stack: [{ text: "Registration No.", italics: true, fontSize: 9 }], width: 235, margin: [0, -2, 25, 3] },
+        ] },
         { columns: [
-          { text: "", style: "emptyCell" },
-          { text: "", style: "emptyCell", width: "*" },
-          { text: "", style: "emptyCell" },
-        ]},
+          { text: "Né(e) le", width: 70, fontSize: 13 },
+          { stack: [{ text: Utils.formatDate(student.dob), bold: true, italics: true, alignment: "center", fontSize: 15 }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: 160, y2: 0, lineWidth: 0.6 }] }], width: 175 },
+          { text: "à", width: 45, alignment: "center", fontSize: 13 },
+          { stack: [{ text: (student.pob || "-").toUpperCase(), bold: true, italics: true, alignment: "center", fontSize: 15 }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: 145, y2: 0, lineWidth: 0.6 }] }], width: 165 },
+          { text: "de la classe de", width: 105, fontSize: 13 },
+          { stack: [{ text: classItem.name, bold: true, italics: true, alignment: "center", fontSize: 15 }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: 130, y2: 0, lineWidth: 0.6 }] }], width: 145 },
+        ], margin: [30, 1, 25, 0] },
         { columns: [
-          { text: "Le soussigné, Professeur Principal, certifie que le présent tableau d’honneur a été établi conformément aux résultats obtenus par l’élève.", fontSize: 10, margin: [0, 0, 0, 4] },
-          { text: "The undersigned, Class Teacher, certifies that this honour roll has been prepared in accordance with the results achieved by the student.", fontSize: 10, margin: [0, 0, 0, 4], alignment: "center" },
-          { text: "Le soussigné, Chef d'Établissement, certifie que le présent tableau d’honneur a été établi conformément aux résultats obtenus par l’élève.", fontSize: 10, margin: [0, 0, 0, 4], alignment: "right" },
-        ]},
-        { text: "Ce document est généré électroniquement et est valide sans signature.", fontSize: 8, margin: [0, 10, 0, 0], alignment: "center", italics: true },
-        { text: "This document is electronically generated and is valid without signature.", fontSize: 8, margin: [0, 10, 0, 0], alignment: "center", italics: true },
+          { text: "Born on the", italics: true, fontSize: 9, width: "*" },
+          { text: "at", italics: true, fontSize: 9, width: 75, alignment: "center" },
+          { text: "of class", italics: true, fontSize: 9, width: 130, alignment: "right" },
+        ], margin: [30, -7, 25, 3] },
+        { columns: [
+          { text: "Pour son travail durant l’année scolaire", width: "auto", fontSize: 13 },
+          { stack: [{ text: settings.currentYear || "-", bold: true, italics: true, alignment: "center", fontSize: 16 }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: 155, y2: 0, lineWidth: 0.6 }] }], width: 170, margin: [8, 0, 0, 0] },
+        ], margin: [30, 4, 0, 0] },
+        { text: "For his (her) work during the academic year", italics: true, fontSize: 9, margin: [30, -2, 0, 7] },
+        { columns: [
+          { width: "*", stack: [
+            { text: [{ text: "Moyenne obtenue", fontSize: 13 }, { text: "    " + averageNumber.toFixed(2).replace(".", ","), bold: true, italics: true, fontSize: 16 }] },
+            { text: "Average obtained", italics: true, fontSize: 9, margin: [0, 0, 0, 18] },
+            checkboxLine(encouragement, "Avec encouragements"),
+            checkboxLine(congratulations, "Avec félicitations"),
+          ], margin: [30, 0, 0, 0] },
+          { width: 270, stack: [
+            { text: "Yaoundé, le " + frenchDate, alignment: "right", fontSize: 12, margin: [0, 0, 28, 0] },
+            { text: "Done in Yaoundé on " + englishDate, italics: true, alignment: "right", fontSize: 9, margin: [0, -1, 28, 27] },
+            { text: "LE PRINCIPAL / THE PRINCIPAL", bold: true, italics: true, alignment: "center", fontSize: 13 },
+          ] },
+        ] },
       ],
-      styles: {
-        emptyCell: { margin: [0, 4] },
-        honorTitle: { fontSize: 16, bold: true, margin: [0, 0, 0, 10], alignment: "center" },
-        signaturesTitle: { fontSize: 12, bold: true, margin: [0, 10, 0, 4] },
-        signaturesSubtitle: { fontSize: 10, margin: [0, 0, 0, 2] },
-        averageValue: { fontSize: 18, bold: true, margin: [0, 4], alignment: "center" },
-      },
     };
-  }
-
-  function loadLogoDataUrl() {
-    const logo = Storage.db().settings.bulletin?.logo || "";
-    if (!logo) return Promise.resolve("");
-    return new Promise((resolve) => {
-      const image = new Image();
-      image.onload = () => {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          const context = canvas.getContext("2d");
-          context.drawImage(image, 0, 0);
-          const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
-          let left = width, top = height, right = -1, bottom = -1;
-          for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-              const offset = (y * width + x) * 4;
-              const visible = data[offset + 3] > 16 && (data[offset] < 245 || data[offset + 1] < 245 || data[offset + 2] < 245);
-              if (!visible) continue;
-              left = Math.min(left, x);
-              top = Math.min(top, y);
-              right = Math.max(right, x);
-              bottom = Math.max(bottom, y);
-            }
-          }
-          if (right < left || bottom < top) return resolve(canvas.toDataURL("image/png"));
-          const padding = Math.round(Math.max(right - left + 1, bottom - top + 1) * 0.025);
-          left = Math.max(0, left - padding);
-          top = Math.max(0, top - padding);
-          right = Math.min(width - 1, right + padding);
-          bottom = Math.min(height - 1, bottom + padding);
-          const cropped = document.createElement("canvas");
-          cropped.width = right - left + 1;
-          cropped.height = bottom - top + 1;
-          cropped.getContext("2d").drawImage(canvas, left, top, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height);
-          resolve(cropped.toDataURL("image/png"));
-        } catch (e) {
-          resolve("");
-        }
-      };
-      image.onerror = () => resolve("");
-      image.src = logo;
-    });
-  }
-
-  function loadStudentPhotoDataUrl(student) {
-    const photo = Utils.safeImageSrc(student?.photo);
-    if (!photo) return Promise.resolve("");
-    return new Promise((resolve) => {
-      const image = new Image();
-      image.onload = () => {
-        try {
-          const targetWidth = 272;
-          const targetHeight = 368;
-          const targetRatio = targetWidth / targetHeight;
-          const sourceWidth = image.naturalWidth;
-          const sourceHeight = image.naturalHeight;
-          const sourceRatio = sourceWidth / sourceHeight;
-          const cropWidth = sourceRatio > targetRatio ? sourceHeight * targetRatio : sourceWidth;
-          const cropHeight = sourceRatio > targetRatio ? sourceHeight : sourceWidth / targetRatio;
-          const cropX = (sourceWidth - cropWidth) / 2;
-          const cropY = (sourceHeight - cropHeight) / 2;
-          const canvas = document.createElement("canvas");
-          canvas.width = targetWidth;
-          canvas.height = targetHeight;
-          canvas.getContext("2d").drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, targetWidth, targetHeight);
-          resolve(canvas.toDataURL("image/png"));
-        } catch (error) {
-          resolve("");
-        }
-      };
-      image.onerror = () => resolve("");
-      image.src = photo;
-    });
   }
 
   function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "", studentPhoto = "") {
@@ -883,7 +850,6 @@ const Bulletins = (() => {
       ],
       styles: {
         tableHeader: { bold: true, color: "#000000", fillColor: "#4abdec", alignment: "center" },
-       
         bulletinTitle: { bold: true, fontSize: 11, alignment: "center" },
         labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
         valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
@@ -893,6 +859,82 @@ const Bulletins = (() => {
       ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { studentPhoto } : {}) } } : {}),
       defaultStyle: { font: "Roboto", fontSize: 8 },
     };
+  }
+
+  function loadLogoDataUrl() {
+    const logo = Storage.db().settings.bulletin?.logo || "";
+    if (!logo) return Promise.resolve("");
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let left = width, top = height, right = -1, bottom = -1;
+          for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+              const offset = (y * width + x) * 4;
+              const visible = data[offset + 3] > 16 && (data[offset] < 245 || data[offset + 1] < 245 || data[offset + 2] < 245);
+              if (!visible) continue;
+              left = Math.min(left, x);
+              top = Math.min(top, y);
+              right = Math.max(right, x);
+              bottom = Math.max(bottom, y);
+            }
+          }
+          if (right < left || bottom < top) return resolve(canvas.toDataURL("image/png"));
+          const padding = Math.round(Math.max(right - left + 1, bottom - top + 1) * 0.025);
+          left = Math.max(0, left - padding);
+          top = Math.max(0, top - padding);
+          right = Math.min(width - 1, right + padding);
+          bottom = Math.min(height - 1, bottom + padding);
+          const cropped = document.createElement("canvas");
+          cropped.width = right - left + 1;
+          cropped.height = bottom - top + 1;
+          cropped.getContext("2d").drawImage(canvas, left, top, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height);
+          resolve(cropped.toDataURL("image/png"));
+        } catch (e) {
+          resolve("");
+        }
+      };
+      image.onerror = () => resolve("");
+      image.src = logo;
+    });
+  }
+
+  function loadStudentPhotoDataUrl(student) {
+    const photo = Utils.safeImageSrc(student?.photo);
+    if (!photo) return Promise.resolve("");
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const targetWidth = 272;
+          const targetHeight = 368;
+          const targetRatio = targetWidth / targetHeight;
+          const sourceWidth = image.naturalWidth;
+          const sourceHeight = image.naturalHeight;
+          const sourceRatio = sourceWidth / sourceHeight;
+          const cropWidth = sourceRatio > targetRatio ? sourceHeight * targetRatio : sourceWidth;
+          const cropHeight = sourceRatio > targetRatio ? sourceHeight : sourceWidth / targetRatio;
+          const cropX = (sourceWidth - cropWidth) / 2;
+          const cropY = (sourceHeight - cropHeight) / 2;
+          const canvas = document.createElement("canvas");
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          canvas.getContext("2d").drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, targetWidth, targetHeight);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (error) {
+          resolve("");
+        }
+      };
+      image.onerror = () => resolve("");
+      image.src = photo;
+    });
   }
 
   return { render, loadLogoDataUrl };
