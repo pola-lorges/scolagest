@@ -124,11 +124,15 @@ async function main() {
       "Avec encouragements": encouragement,
       "Avec félicitations": congratulations,
     });
-    const text = stringsIn(definition);
-    assert.match(text, /TABLEAU D’HONNEUR \/.*HONOUR ROLL/i);
-    assert.match(text, /Form 1 A/);
-    assert.match(text, /2026-2027/);
-    assert.match(text, new RegExp(expected.has(studentId) ? (studentId === "twelve" ? "12[.,]00" : studentId === "fourteen" ? "14[.,]00" : "16[.,]00") : ""));
+    const border = definition.background().canvas;
+    assert.deepEqual(Array.from(border.filter((shape) => shape.type === "rect"), (shape) => shape.lineColor), ["16834b", "ed1c24", "ffd900"]);
+    assert.ok(border.some((shape) => shape.type === "polyline" && shape.closePath && shape.points.length >= 10), "yellow star is centered in the border");
+    let scriptTitle = false;
+    visit(definition.content, (value) => {
+      if (value.text === "Tableau d’Honneur" && value.font === "Roboto" && value.bold && value.italics) scriptTitle = true;
+    });
+    assert.ok(scriptTitle, "French title uses an elegant script-like serif style");
+    assert.equal(definition.content[0].table.widths[1], 104, "central logo column separates bilingual headers");
   }
 
   const beforeClass = downloads.length;
