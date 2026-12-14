@@ -638,10 +638,9 @@ const Bulletins = (() => {
       defaultStyle: { font: "Roboto", fontSize: 10, color: "111111" },
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       background: () => ({ canvas: [
-        { type: "rect", x: 10, y: 10, w: 821.9, h: 575.3, lineWidth: 4, lineColor: "16834b", color: "16834b" },
-        { type: "rect", x: 18, y: 18, w: 805.9, h: 559.3, lineWidth: 3, lineColor: "ed1c24", color: "ed1c24" },
-        { type: "rect", x: 25, y: 25, w: 791.9, h: 545.3, lineWidth: 2, lineColor: "ffd900", color: "ffd900" },
-        { type: "polyline", points: [{ x: 32, y: 32 }, { x: 809.9, y: 32 }, { x: 809.9, y: 563.3 }, { x: 32, y: 563.3 }, { x: 32, y: 32 }], closePath: true, color: "ffffff", lineColor: "ffffff", lineWidth: 1 },
+        { type: "rect", x: 10, y: 10, w: 821.9, h: 575.3, lineWidth: 3, lineColor: "16834b" },
+        { type: "rect", x: 17, y: 17, w: 807.9, h: 561.3, lineWidth: 2.5, lineColor: "ed1c24" },
+        { type: "rect", x: 24, y: 24, w: 793.9, h: 547.3, lineWidth: 2, lineColor: "ffd900" },
         { type: "polyline", points: [{ x: 420.95, y: 10 }, { x: 425, y: 19 }, { x: 435, y: 19 }, { x: 427, y: 25 }, { x: 430, y: 35 }, { x: 420.95, y: 29 }, { x: 412, y: 35 }, { x: 415, y: 25 }, { x: 407, y: 19 }, { x: 417, y: 19 }, { x: 420.95, y: 10 }], closePath: true, color: "ffd900", lineColor: "ffd900", lineWidth: 0.6 },
       ] }),
       content: [

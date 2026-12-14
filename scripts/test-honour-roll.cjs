@@ -126,6 +126,8 @@ async function main() {
     });
     const border = definition.background().canvas;
     assert.deepEqual(Array.from(border.filter((shape) => shape.type === "rect"), (shape) => shape.lineColor), ["16834b", "ed1c24", "ffd900"]);
+    assert.ok(border.filter((shape) => shape.type === "rect").every((shape) => !("color" in shape) && !("fillColor" in shape)), "tricolor page border rectangles must be unfilled");
+    assert.equal(border.filter((shape) => shape.type === "polyline").length, 1, "only the centered yellow star may use a closed polyline");
     assert.ok(border.some((shape) => shape.type === "polyline" && shape.closePath && shape.points.length >= 10), "yellow star is centered in the border");
     let scriptTitle = false;
     visit(definition.content, (value) => {
