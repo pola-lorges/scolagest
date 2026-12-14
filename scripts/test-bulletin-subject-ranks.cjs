@@ -102,8 +102,8 @@ async function main() {
   vm.runInContext(`${fs.readFileSync(path.join(__dirname, "../js/modules/bulletins.js"), "utf8")}\nglobalThis.Bulletins = Bulletins;`, context);
   context.Bulletins.render(container);
   await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-  try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
-  try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
+  await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+  await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
 
   const expectedGroups = [
     "TOTAL OF LANGUAGES AND LECTURE",
@@ -133,11 +133,8 @@ async function main() {
 
   assert.equal(definitions.length, 2);
   for (const [definitionIndex, definition] of definitions.entries()) {
-    const headerColumns = definition.content.find((item) => item.columns)?.columns;
-    assert.ok(headerColumns, "PDF header is present");
-    assert.ok(definition.images.establishmentLogo, "Establishment logo is registered");
-    const identityTable = definition.content.find((item) => ["STUDENT NAME", "NOM ET PRENOM"].includes(item.table?.body?.[0]?.[0]?.text))?.table?.body;
-    assert.ok(identityTable, "Student identity table is present");
+    const headerColumns = definition.content[0].table.body[0];
+    assert.equal(headerColumns.length, 3);
     const frenchHeader = headerColumns[0].stack.map((line) => line.text).join(" ");
     const englishHeader = headerColumns[2].stack.map((line) => line.text).join(" ");
     assert.equal(headerColumns[1].image, "establishmentLogo");
@@ -146,6 +143,7 @@ async function main() {
     assert.match(englishHeader, /REPUBLIC OF CAMEROON/);
     assert.match(frenchHeader, /FONDATION SCOLAIRE IRENE PATRINI RENATO/);
     assert.match(englishHeader, /IRENE PATRINI RENATO FOUNDATION SCHOOL/);
+    const identityTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME").table.body;
     assert.equal(identityTable[0][4].image, "studentPhoto");
     assert.equal(identityTable[0][4].rowSpan, 4);
     assert.equal(definition.images.studentPhoto, "data:image/png;base64,cropped-school-logo");
@@ -189,8 +187,8 @@ async function main() {
     controls.get("#bClass").value = classId;
     controls.get("#bStudent").value = student.id;
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
-    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
+    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
     assert.ok(preview.innerHTML.includes("STUDENT REPORT"), `${classId}: English report title`);
     assert.ok(preview.innerHTML.includes("Overall average"), `${classId}: English summary`);
     assert.ok(preview.innerHTML.includes("data:image/svg+xml"), `${classId}: preview avatar fallback`);
@@ -245,8 +243,8 @@ async function main() {
     controls.get("#bStudent").value = student.id;
 
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
-    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
+    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
     assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: preview categories`);
     assert.ok(preview.innerHTML.includes("BULLETIN DE NOTES"), `${classCase.name}: French report title`);
     assert.ok(preview.innerHTML.includes("Moyenne générale"), `${classCase.name}: French summary`);
@@ -310,8 +308,8 @@ async function main() {
     controls.get("#bStudent").value = student.id;
 
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
-    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
+    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
 
     assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: preview categories`);
     assert.equal(preview.innerHTML.includes("Espagnol"), classCase.language === "Espagnol", `${classCase.name}: Spanish assignment`);
@@ -355,7 +353,6 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 4))), ["8.00", "8.00"]);
 
   console.log("Form 1 and middle-school categories, requested language streams, and bulletin output: OK");
-  console.log("PDF_LISTENERS", Boolean(listeners.get("#btnDownloadSequence:click")), Boolean(listeners.get("#btnDownloadTerm:click")), "DEFINITIONS", definitions.length);
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
