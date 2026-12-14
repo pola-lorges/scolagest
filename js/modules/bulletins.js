@@ -374,6 +374,44 @@ const Bulletins = (() => {
       .sort((left, right) => right.avg - left.avg);
   }
 
+  function termClassStatistics(classId, term) {
+    const ranking = termClassRanking(classId, term);
+    if (!ranking.length) return { highest: null, lowest: null, successRate: null, rankedCount: 0, passingCount: 0 };
+    const passingCount = ranking.filter((entry) => entry.avg >= 10).length;
+    return {
+      highest: ranking[0].avg,
+      lowest: ranking[ranking.length - 1].avg,
+      successRate: ranking.length ? (passingCount / ranking.length) * 100 : null,
+      rankedCount: ranking.length,
+      passingCount,
+    };
+  }
+
+  function studentAttendanceStatistics(studentId, term) {
+    const sequences = Grades.sequencesForTerm(term);
+    const termGrades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.term === term);
+    const periodDates = termGrades.map((grade) => grade.date).filter(Boolean);
+    const records = Storage.all("attendance").filter((record) => {
+      if (record.type !== "student" || record.personId !== studentId) return false;
+      if (!periodDates.length) return true;
+      return periodDates.some((date) => String(record.date || "").slice(0, 7) === String(date || "").slice(0, 7));
+    });
+    const absent = records.filter((record) => record.status === "Absent");
+    const justified = absent.filter((record) => record.justified).length;
+    const delays = records.filter((record) => record.status === "Retard").length;
+    return {
+      sequences,
+      absentTotal: absent.length,
+      absentJustified: justified,
+      absentUnjustified: absent.length - justified,
+      delays,
+    };
+  }
+
+  function studentExcluded(student) {
+    return String(student?.status || "").toLowerCase() === "exclu";
+  }
+
   function buildBulletinHtml(studentId, classId, term, sequence) {
     const s = Storage.get("students", studentId);
     const c = Storage.get("classes", classId);
@@ -404,6 +442,9 @@ const Bulletins = (() => {
     const general = Grades.studentGeneralAverage(studentId, classId, term, sequence);
     const ranking = scoped ? [] : Grades.classRanking(classId, term, sequence);
     const rank = ranking.findIndex((r) => r.student.id === studentId);
+    const classStats = termClassStatistics(classId, term);
+    const attendanceStats = studentAttendanceStatistics(studentId, term);
+    const excluded = studentExcluded(s);
 
     return `
       <div class="bulletin">
@@ -419,7 +460,7 @@ const Bulletins = (() => {
           </div>
           <div class="bulletin-header-logo">${logoSrc ? `<img src="${Utils.escapeHtml(logoSrc)}" alt="School logo">` : ""}</div>
           <div style="text-align:right;">
-            <p style="margin:0;font-weight:700;">REPUBLIC OF CAMEROON</p>
+            <p style="margin:0;font-weight:700;">REPUBLIC OF CAMERON</p>
             <p style="margin:2px 0;font-size:11px;">PEACE - WORK - FATHERLAND</p>
             <p style="margin:2px 0;font-size:11px;">MINISTRY OF SECONDARY EDUCATION</p>
             <p style="margin:2px 0;font-size:11px;">REGIONAL DELEGATION OF THE CENTRE</p>
@@ -430,14 +471,11 @@ const Bulletins = (() => {
         </div>
         <h3 style="margin:0 0 10px;text-align:center;">${text.report} — ${Utils.escapeHtml(displayPeriod(sequence, english)).toUpperCase()}</h3>
         <div class="bulletin-student-info">
-          <div class="bulletin-student-info">
-            <div class="bulletin-meta">
-              <span><strong>${text.birth}:</strong> ${Utils.formatDate(s.dob)} ${english ? "in" : "à"} ${Utils.escapeHtml(s.pob || "-")}</span>
-              <span><strong>${text.gender}:</strong> ${Utils.escapeHtml(displayGender(s.gender, english))}</span>
-              ${scoped ? "" : `<span><strong>${text.classSize}:</strong> ${classStudents.length}</span>`}
-              <span><strong>${text.classTeacher}:</strong> ${mainTeacher ? Utils.escapeHtml(mainTeacher.firstName + " " + mainTeacher.lastName) : "-"}</span>
-            </div>
-            <div class="bulletin-student-photo"><img src="${Utils.escapeHtml(studentPhotoSrc)}" alt="${english ? "Student photo" : "Photo de l'élève"}"></div>
+          <div class="bulletin-meta">
+            <span><strong>${text.birth}:</strong> ${Utils.formatDate(s.dob)} ${english ? "in" : "à"} ${Utils.escapeHtml(s.pob || "-")}</span>
+            <span><strong>${text.gender}:</strong> ${Utils.escapeHtml(displayGender(s.gender, english))}</span>
+            ${scoped ? "" : `<span><strong>${text.classSize}:</strong> ${classStudents.length}</span>`}
+            <span><strong>${text.classTeacher}:</strong> ${mainTeacher ? Utils.escapeHtml(mainTeacher.firstName + " " + mainTeacher.lastName) : "-"}</span>
           </div>
           <div class="bulletin-student-photo"><img src="${Utils.escapeHtml(studentPhotoSrc)}" alt="${english ? "Student photo" : "Photo de l'élève"}"></div>
         </div>
@@ -614,7 +652,7 @@ const Bulletins = (() => {
         { table: { widths: ["*", 80, "*"], body: [[
           { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 7 }, { text: bulletinSettings.ministry || "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 7 }, { text: "DELEGATION REGIONALE DU CENTRE", fontSize: 7 }, { text: "DELEGATION DEPARTEMENTALE DU MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tél. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
           logo ? { image: "establishmentLogo", width: 68, alignment: "center", margin: [0, 18, 0, 0] } : { text: "", style: "emptyCell" },
-          { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 7 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 7 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 7 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "PO BOX : YDE - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+          { stack: [{ text: "REPUBLIC OF CAMEROUN", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 7 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 7 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 7 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "PO BOX : YDE - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
         ]] }, layout: "noBorders", margin: [12, 8, 12, 30] },
         { text: "Tableau d’Honneur / HONOUR ROLL", style: "honorTitle", margin: [0, 0, 0, 22] },
         { text: "Le conseil de classe, en vertu des pouvoirs qui lui sont conférés décerne le tableau d’honneur", alignment: "center", fontSize: 10, margin: [0, 0, 0, 4] },
@@ -822,52 +860,259 @@ const Bulletins = (() => {
       return sum + (average === null ? 0 : average * Storage.subjectCoefficient(classId, subject.id));
     }, 0);
     const decision = general !== null && general >= 10 ? text.promoted : text.repeat;
-    const identityRows = [
-      [{ text: text.studentName, style: "labelCell" }, { text: s.firstName + " " + s.lastName, style: "valueCell" }, { text: text.class, style: "labelCell" }, { text: c?.name || "-", style: "valueCell" }],
-      [{ text: text.studentId, style: "labelCell" }, { text: s.matricule || "-", style: "valueCell" }, { text: text.gender, style: "labelCell" }, { text: displayGender(s.gender, english), style: "valueCell" }],
-      [{ text: text.birth, style: "labelCell" }, { text: Utils.formatDate(s.dob) + (english ? " in " : " à ") + (s.pob || "-"), style: "valueCell" }, { text: text.repeating, style: "labelCell" }, { text: english ? "No" : "Non", style: "valueCell" }],
-      [{ text: text.classTeacher, style: "labelCell" }, { text: mainTeacher ? mainTeacher.firstName + " " + mainTeacher.lastName : "-", style: "valueCell" }, { text: text.classSize, style: "labelCell" }, { text: scoped ? "-" : classStudents.length, style: "valueCell" }],
+    const classStats = periodType === "term" ? termClassStatistics(classId, term) : { highest: classAverage, lowest: classAverage, successRate: ranking.length ? (ranking.filter((entry) => entry.avg >= 10).length / ranking.length) * 100 : null, rankedCount: ranking.length, passingCount: ranking.filter((entry) => entry.avg >= 10).length };
+    const attendanceStats = studentAttendanceStatistics(studentId, term);
+    const excluded = studentExcluded(s);
+    const termShortLabel = english ? "TERM" : "TRIM";
+    const termSequenceLabels = termSequences.map((termSequence) => displayPeriod(termSequence, english).toUpperCase());
+    const lowerLabels = english
+      ? ["TRIMESTER RESULT", "AVERAGE SUMMARY", "CLASS PROFILE", "STUDENT WORK", "STUDENT CONDUCT"]
+      : ["RESULTAT TRIMESTRIEL DE L'ELEVE", "RAPPELS MOYENNES", "PROFIL DE LA CLASSE", "TRAVAIL DE L'ELEVE", "CONDUITE DE L'ELEVE"];
+    const lowerBody = [
+      [english ? "Student average" : "Moyenne de l'élève", termShortLabel, english ? "RANK" : "RANG", english ? "AVERAGE" : "MOY.", english ? "Average >= 10" : "Moyenne >= 10"],
+      [general === null ? "-" : general.toFixed(2) + " / 20", termSequenceLabels.join(" + ") || "-", rank >= 0 ? rank + " / " + ranking.length : "-", classAverage === null ? "-" : classAverage.toFixed(2), classStats.rankedCount ? classStats.passingCount + " / " + classStats.rankedCount : "0 / 0"],
+      [(english ? "Total points" : "Total des Points") + "\n" + totalPoints.toFixed(2), (english ? "Success rate" : "Taux Reussite") + "\n" + (classStats.successRate === null ? "-" : classStats.successRate.toFixed(2) + " %"), (english ? "Highest average" : "Moyenne Premier") + "\n" + (classStats.highest === null ? "-" : classStats.highest.toFixed(2)), (english ? "Honour roll" : "Tableau d'honneur") + "\n" + (general !== null && general >= 12 ? (english ? "Yes" : "Oui") : (english ? "No" : "Non")), (english ? "Attendance" : "Absences Totales") + "\n" + attendanceStats.absentTotal + " H"],
+      [(english ? "Total coefficients" : "Total des Coefficients") + "\n" + totalCoef.toFixed(1), (english ? "Lowest average" : "Moyenne Dernier") + "\n" + (classStats.lowest === null ? "-" : classStats.lowest.toFixed(2)), (english ? "Encouragement" : "Encouragement") + "\n" + (general !== null && general >= 14 ? (english ? "Yes" : "Oui") : (english ? "No" : "Non")), (english ? "Congratulations" : "Felicitations") + "\n" + (general !== null && general >= 16 ? (english ? "Yes" : "Oui") : (english ? "No" : "Non")), (english ? "Justified/Unjustified" : "Absences NJ") + "\n" + attendanceStats.absentJustified + " / " + attendanceStats.absentUnjustified],
+      [appreciationFromAvg(general, english).toUpperCase(), (english ? "Work warning" : "Blâme Travail") + "\n" + (english ? "No" : "Non"), (english ? "Work warning" : "Avertissement Travail") + "\n" + (english ? "No" : "Non"), (english ? "Conduct warning" : "Aver. Conduite") + "\n" + (english ? "No" : "Non"), (english ? "Excluded" : "Exclusions") + "\n" + (excluded ? (english ? "Yes" : "Oui") : (english ? "No" : "Non"))],
+      [(english ? "Absence delays" : "Retards") + "\n" + attendanceStats.delays + " H", (english ? "Conduct" : "Conduite") + "\n" + (general !== null && general >= 10 ? (english ? "Good" : "Satisfaisante") : (english ? "Unsatisfactory" : "Insufisante")), (english ? "Decision" : "Décision") + "\n" + decision, "", ""],
     ];
-    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23 11 24 29v4H10z" fill="#8192a8"/></svg>`;
-    const studentPhotoCell = {
-      ...(studentPhoto ? { image: "studentPhoto" } : { svg: avatarSvg }),
-      fit: [68, 92], rowSpan: identityRows.length, alignment: "center", margin: [2, 2, 2, 2],
-    };
-    const identityRowsWithPhoto = identityRows.map((row, index) => index === 0
-      ? [...row, studentPhotoCell]
-      : [...row, { text: "", style: "emptyCell" }]);
+    const lowerTableBody = [
+      lowerLabels.map((label) => ({ text: label, bold: true, fillColor: "e3e3e3", alignment: "center", fontSize: 6.8 })),
+      ...lowerBody.map((row) => row.map((cell) => ({ text: String(cell), fontSize: 6.2, alignment: "center" })))
+    ];
+    body.push(
+      {
+        table: {
+          widths: [130, 95, 115, 115, 105],
+          body: lowerTableBody,
+          headerRows: 1,
+        },
+        layout: {
+          hLineWidth: () => 0.45,
+          vLineWidth: () => 0.45,
+          hLineColor: () => "222222",
+          vLineColor: () => "222222",
+          paddingLeft: () => 4,
+          paddingRight: () => 4,
+          paddingTop: () => 3,
+          paddingBottom: () => 3,
+        },
+        margin: [0, 5, 0, 5],
+      },
+      {
+        table: {
+          widths: ["*", "*", "*"],
+          body: [
+            [{ text: text.parentSignature, alignment: "center", bold: true }, { text: text.councilDecision, alignment: "center", bold: true }, { text: text.principalSignature, alignment: "center", bold: true }],
+            [{ text: "", margin: [0, 14, 0, 0] }, { text: general !== null && general >= 10 ? (english ? "PROMOTED" : "ADMIS(E)") : (english ? "TO BE REPEATED" : "A REVOIR"), alignment: "center", bold: true }, { text: "", margin: [0, 14, 0, 0] }],
+          ],
+        },
+        layout: "noBorders",
+        fontSize: 7,
+        margin: [0, 4, 0, 2],
+      },
+    );
+    const watermark = logo ? { image: logo, width: 150, alignment: "center", margin: [0, 0, 0, 10] } : null;
     return {
-      pageSize: "A4", pageMargins: [18, 12, 18, 12],
+      pageSize: "A4",
+      pageMargins: [28, 28, 28, 28],
+      ...(logo ? { images: { establishmentLogo: logo } } : {}),
       content: [
-        { table: { widths: ["*", 72, "*"], body: [[
-          { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 6 }, { text: "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 6 }, { text: "DELEGATION REGIONALE DU CENTRE", fontSize: 6 }, { text: "DELEGATION DEPARTEMENTALE DU MFOUNDI", fontSize: 6 }, { text: institution.french, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tel. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-          logo ? { image: "establishmentLogo", fit: [62, 62], alignment: "center" } : { text: "", style: "emptyCell" },
-          { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 6 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 6 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 6 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 6 }, { text: institution.english, bold: true, fontSize: 8 }, { text: "P.O. BOX: " + (bulletinSettings.address || "YDE") + " - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-        ]] }, layout: "noBorders", margin: [0, 0, 0, 2] },
-        { text: text.academicYear + ": " + settings.currentYear, alignment: "center", fontSize: 6.5, margin: [0, 0, 0, 4] },
-        { table: { widths: ["*"], body: [[{ text: text.report + " — " + displayPeriod(periodLabel, english).toUpperCase(), style: "bulletinTitle" }]] }, layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8, hLineColor: () => "222222", vLineColor: () => "222222", paddingTop: () => 2, paddingBottom: () => 2 }, margin: [70, 0, 70, 5] },
-        { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 6.5, margin: [0, 0, 0, 5] },
-        { table: { headerRows: 1, widths: bulletinColumnWidths, body }, fontSize: 5.7, layout: { hLineWidth: () => 0.45, vLineWidth: () => 0.45, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.2, paddingBottom: () => 2.2 } },
-        { table: { widths: ["*", 65, 65, 65], body: [[{ text: text.resultsFor + " " + displayPeriod(periodLabel, english).toUpperCase(), style: "summaryHeader", colSpan: 4 }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }, { text: "", style: "emptyCell" }], [text.studentAverage, general === null ? "-" : general.toFixed(2) + " / 20", text.classRank, scoped ? "-" : rank >= 0 ? rank + 1 + " / " + ranking.length : "-"], [text.totalPoints, totalPoints.toFixed(2), text.totalCoefficients, totalCoef.toFixed(1)], [text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2), text.overallRating, appreciationFromAvg(general, english)]] }, fontSize: 6.5, margin: [0, 6, 0, 4] },
-        { table: { widths: ["*", 75, "*", 75], body: [[{ text: text.averageSummary, style: "summaryHeader" }, { text: "", style: "emptyCell" }, { text: text.classProfile, style: "summaryHeader" }, { text: "", style: "emptyCell" }], [text.averageAtLeastTen, general !== null && general >= 10 ? text.yes : text.no, text.classAverage, scoped || classAverage === null ? "-" : classAverage.toFixed(2)], [text.studentAchievement, general !== null && general >= 10 ? text.encouraging : text.needsImprovement, text.councilDecision, decision]] }, fontSize: 6.5, margin: [0, 0, 0, 5] },
-        { table: { widths: ["*", "*", "*"], body: [[{ text: text.studentWork, style: "summaryHeader" }, { text: text.studentConduct.toUpperCase(), style: "summaryHeader" }, { text: text.councilDecision.toUpperCase(), style: "summaryHeader" }], [general !== null && general >= 10 ? text.satisfactory : text.needsImprovement, english ? "No remarks" : "Aucune remarque", decision]] }, fontSize: 6.5, margin: [0, 0, 0, 8] },
-        { text: text.reportNotice, italics: true, alignment: "center", fontSize: 6.5, margin: [0, 2, 0, 18] },
-        { table: { widths: ["*", "*", "*"], body: [[{ text: text.parentSignature, alignment: "center", bold: true }, { text: text.averageObtainedIn + " " + subjects.filter((subject) => { const average = averageForSubject(subject.id); return average !== null && average >= 10; }).length + " " + text.subjects, alignment: "center", bold: true }, { text: text.principalSignature, alignment: "center", bold: true }], [{ text: "", margin: [0, 26, 0, 0] }, { text: general !== null && general >= 10 ? (english ? "HONOUR ROLL" : "TABLEAU D'HONNEUR") : (english ? "MORE EFFORT IS NEEDED" : "UN EFFORT SUPPLEMENTAIRE EST NECESSAIRE"), alignment: "center", margin: [0, 26, 0, 0] }, { text: text.principal, alignment: "center", margin: [0, 26, 0, 0] }]] }, fontSize: 6.5, margin: [0, 0, 0, 4] },
-        { text: text.legend, alignment: "center", fontSize: 5.5, margin: [0, 4, 0, 0] },
+        ...(watermark ? [watermark] : []),
+        {
+          columns: [
+            {
+              width: "*",
+              stack: [
+                { text: "Bulletin de notes", style: "headerTitle" },
+                { text: `${settings.currentYear} - ${displayPeriod(term, english)}`, style: "headerSubtitle" },
+              ],
+            },
+            {
+              width: 90,
+              image: logo ? "establishmentLogo" : undefined,
+              alignment: "center",
+              margin: [0, 10, 0, 0],
+            },
+          ],
+        },
+        {
+          text: `${text.report} - ${Utils.escapeHtml(displayPeriod(sequence, english)).toUpperCase()}`,
+          style: "reportTitle",
+          margin: [0, 0, 0, 10],
+        },
+        {
+          columns: [
+            {
+              width: "50%",
+              stack: [
+                { text: `${text.studentName}: ${Utils.escapeHtml(s.firstName + " " + s.lastName)}`, style: "studentInfo" },
+                { text: `${text.studentId}: ${Utils.escapeHtml(s.matricule)}`, style: "studentInfo" },
+                { text: `${text.class}: ${Utils.escapeHtml(c.name)}`, style: "studentInfo" },
+                { text: `${text.gender}: ${Utils.escapeHtml(displayGender(s.gender, english))}`, style: "studentInfo" },
+                { text: `${text.birth}: ${Utils.formatDate(s.dob)} ${english ? "in" : "à"} ${Utils.escapeHtml(s.pob || "-")}`, style: "studentInfo" },
+              ],
+            },
+            {
+              width: "50%",
+              stack: [
+                { text: `${text.classTeacher}: ${mainTeacher ? Utils.escapeHtml(mainTeacher.firstName + " " + mainTeacher.lastName) : "-"}`, style: "studentInfo" },
+                { text: `${text.classSize}: ${classStudents.length}`, style: "studentInfo" },
+                { text: `${text.academicYear}: ${settings.currentYear}`, style: "studentInfo" },
+                { text: `${text.term}: ${displayPeriod(term, english)}`, style: "studentInfo" },
+                { text: `${text.sequence}: ${Utils.escapeHtml(sequence)}`, style: "studentInfo" },
+              ],
+            },
+          ],
+        },
+        {
+          table: {
+            widths: [82, 68, 51, 56, 38, 25, 39, 27, 40, 30, 66],
+            body: [
+              [
+                { text: text.subject, style: "tableHeader" },
+                { text: text.teacher, style: "tableHeader" },
+                ...termSequences.map((termSequence) => ({ text: `${displayPeriod(termSequence, english)} /20`, style: "tableHeader" })),
+                { text: text.termAverage, style: "tableHeader" },
+                { text: text.coefficient, style: "tableHeader" },
+                { text: text.averageCoefficient, style: "tableHeader" },
+                { text: text.rank, style: "tableHeader" },
+                { text: text.classAverage, style: "tableHeader" },
+                { text: text.markCount, style: "tableHeader" },
+                { text: text.appreciation, style: "tableHeader" },
+              ],
+              ...Object.keys(rowsByGroup).flatMap((group) => {
+                const groupRows = rowsByGroup[group];
+                if (!groupRows.length) return [];
+                return [
+                  ...groupRows.map((row) => [
+                    { text: row.subject.name, bold: true },
+                    row.teacher ? row.teacher.firstName + " " + row.teacher.lastName : "-",
+                    ...row.sequenceAverages.map((average) => average === null ? "-" : average.toFixed(2)),
+                    row.average === null ? "-" : row.average.toFixed(2),
+                    row.coefficient,
+                    row.average === null ? "-" : (row.average * row.coefficient).toFixed(2),
+                    ordinalRank(row.rank, english),
+                    row.classSubjectAverage === null ? "-" : row.classSubjectAverage.toFixed(2),
+                    row.grades.length,
+                    appreciationFromAvg(row.average, english),
+                  ]),
+                  [
+                    { text: groupLabels[group], colSpan: 3 + termSequences.length, bold: true, fillColor: "#4abdec", color: "#000000" },
+                    ...Array.from({ length: totalLabelColumnCount - 1 }, () => ({ text: "", style: "emptyCell", fillColor: "#4abdec", color: "#000000" })),
+                    { text: groupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0).toFixed(1), bold: true, fillColor: "#4abdec", color: "#000000" },
+                    { text: groupRows.reduce((sum, row) => sum + (row.average === null ? 0 : row.average * row.coefficient), 0).toFixed(2), bold: true, fillColor: "#4abdec", color: "#000000" },
+                    { text: "", style: "emptyCell", fillColor: "#4abdec", color: "#000000" },
+                    { text: text.groupAverage, bold: true, fillColor: "#4abdec", color: "#000000" },
+                    { text: groupAverage === null ? "-" : groupAverage.toFixed(2) + " / 20", bold: true, fillColor: "#4abdec", color: "#000000" },
+                    { text: "", style: "emptyCell", fillColor: "#4abdec", color: "#000000" },
+                  ],
+                ];
+              }),
+            ],
+          },
+          layout: "noBorders",
+          margin: [0, 8, 0, 0],
+        },
+        {
+          table: {
+            widths: [130, 95, 115, 115, 105],
+            body: lowerTableBody,
+            headerRows: 1,
+          },
+          layout: {
+            hLineWidth: () => 0.45,
+            vLineWidth: () => 0.45,
+            hLineColor: () => "222222",
+            vLineColor: () => "222222",
+            paddingLeft: () => 4,
+            paddingRight: () => 4,
+            paddingTop: () => 3,
+            paddingBottom: () => 3,
+          },
+          margin: [0, 5, 0, 5],
+        },
+        {
+          table: {
+            widths: ["*", "*", "*"],
+            body: [
+              [{ text: text.parentSignature, alignment: "center", bold: true }, { text: text.councilDecision, alignment: "center", bold: true }, { text: text.principalSignature, alignment: "center", bold: true }],
+              [{ text: "", margin: [0, 14, 0, 0] }, { text: general !== null && general >= 10 ? (english ? "PROMOTED" : "ADMIS(E)") : (english ? "TO BE REPEATED" : "A REVOIR"), alignment: "center", bold: true }, { text: "", margin: [0, 14, 0, 0] }],
+            ],
+          },
+          layout: "noBorders",
+          fontSize: 7,
+          margin: [0, 4, 0, 2],
+        },
+        {
+          text: text.reportNotice,
+          style: "reportNotice",
+          margin: [0, 10, 0, 0],
+        },
       ],
       styles: {
-        tableHeader: { bold: true, color: "#000000", fillColor: "#4abdec", alignment: "center" },
-       
-        bulletinTitle: { bold: true, fontSize: 11, alignment: "center" },
-        labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
-        valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center" },
-        summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" },
-        emptyCell: { text: "", fillColor: "white", color: "black" },
+        headerTitle: { fontSize: 14, bold: true, margin: [0, 0, 0, 4], alignment: "center" },
+        headerSubtitle: { fontSize: 10, margin: [0, 0, 0, 8], alignment: "center" },
+        reportTitle: { fontSize: 12, bold: true, margin: [0, 0, 0, 10], alignment: "center" },
+        studentInfo: { fontSize: 10, margin: [0, 2] },
+        tableHeader: { fontSize: 10, bold: true, fillColor: "#4abdec", color: "#000000", margin: [0, 4] },
+        summaryInfo: { fontSize: 10, margin: [0, 2] },
+        signatureLine: { fontSize: 10, margin: [0, 10, 0, 0], decoration: "underline" },
+        reportNotice: { fontSize: 8, margin: [0, 10, 0, 0], alignment: "center", italics: true },
+        "bulletin-rich-summary": {
+          width: "100%",
+          margin: [0, 8, 0, 8],
+          fontSize: 8.5,
+          borderCollapse: "collapse",
+        },
+        "bulletin-rich-header": {
+          background: "#4abdec",
+          color: "#ffffff",
+          fontWeight: "bold",
+          textAlign: "center",
+          fontSize: 9,
+        },
+        "bulletin-rich-footer": {
+          marginTop: 8,
+          fontSize: 9,
+          columns: [
+            { text: "", width: "33.33%" },
+            { text: "", width: "33.33%", alignment: "center" },
+            { text: "", width: "33.33%", alignment: "right" },
+          ],
+        },
       },
-      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { studentPhoto } : {}) } } : {}),
-      defaultStyle: { font: "Roboto", fontSize: 8 },
     };
   }
 
-  return { render, loadLogoDataUrl };
+  return {
+    render,
+    bulletinTextForClass,
+    middleSchoolProfile,
+    form3Profile,
+    subjectGroup,
+    subjectOrderForClass,
+    compareBulletinSubjects,
+    ordinalRank,
+    displayPeriod,
+    displayGender,
+    institutionNames,
+    bulletinLogoSource,
+    canAccessStudent,
+    canAccessClass,
+    downloadBulletinPdf,
+    downloadClassBulletins,
+    downloadHonorRoll,
+    downloadClassHonorRolls,
+    appreciationFromAvg,
+    evaluationCategory,
+    termSubjectAverage,
+    termGeneralAverage,
+    termClassRanking,
+    termClassAverageForSubject,
+    termClassRankingForSubject,
+    termClassStatistics,
+    studentAttendanceStatistics,
+    studentExcluded,
+  };
 })();

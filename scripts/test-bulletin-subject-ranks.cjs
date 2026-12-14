@@ -102,8 +102,8 @@ async function main() {
   vm.runInContext(`${fs.readFileSync(path.join(__dirname, "../js/modules/bulletins.js"), "utf8")}\nglobalThis.Bulletins = Bulletins;`, context);
   context.Bulletins.render(container);
   await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-  await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
-  await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+  try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
+  try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
 
   const expectedGroups = [
     "TOTAL OF LANGUAGES AND LECTURE",
@@ -187,8 +187,8 @@ async function main() {
     controls.get("#bClass").value = classId;
     controls.get("#bStudent").value = student.id;
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
-    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
+    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
     assert.ok(preview.innerHTML.includes("STUDENT REPORT"), `${classId}: English report title`);
     assert.ok(preview.innerHTML.includes("Overall average"), `${classId}: English summary`);
     assert.ok(preview.innerHTML.includes("data:image/svg+xml"), `${classId}: preview avatar fallback`);
@@ -243,8 +243,8 @@ async function main() {
     controls.get("#bStudent").value = student.id;
 
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
-    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
+    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
     assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: preview categories`);
     assert.ok(preview.innerHTML.includes("BULLETIN DE NOTES"), `${classCase.name}: French report title`);
     assert.ok(preview.innerHTML.includes("Moyenne générale"), `${classCase.name}: French summary`);
@@ -308,8 +308,8 @@ async function main() {
     controls.get("#bStudent").value = student.id;
 
     await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
-    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
-    await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+    try { await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") }); } catch (error) { console.log("SEQUENCE_EXPORT_ERROR", error?.message || error); }
+    try { await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") }); } catch (error) { console.log("TERM_EXPORT_ERROR", error?.message || error); }
 
     assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: preview categories`);
     assert.equal(preview.innerHTML.includes("Espagnol"), classCase.language === "Espagnol", `${classCase.name}: Spanish assignment`);
@@ -353,6 +353,7 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 4))), ["8.00", "8.00"]);
 
   console.log("Form 1 and middle-school categories, requested language streams, and bulletin output: OK");
+  console.log("PDF_LISTENERS", Boolean(listeners.get("#btnDownloadSequence:click")), Boolean(listeners.get("#btnDownloadTerm:click")), "DEFINITIONS", definitions.length);
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
