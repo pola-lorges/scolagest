@@ -460,7 +460,7 @@ const Bulletins = (() => {
           </div>
           <div class="bulletin-header-logo">${logoSrc ? `<img src="${Utils.escapeHtml(logoSrc)}" alt="School logo">` : ""}</div>
           <div style="text-align:right;">
-            <p style="margin:0;font-weight:700;">REPUBLIC OF CAMERON</p>
+            <p style="margin:0;font-weight:700;">REPUBLIC OF CAMEROON</p>
             <p style="margin:2px 0;font-size:11px;">PEACE - WORK - FATHERLAND</p>
             <p style="margin:2px 0;font-size:11px;">MINISTRY OF SECONDARY EDUCATION</p>
             <p style="margin:2px 0;font-size:11px;">REGIONAL DELEGATION OF THE CENTRE</p>
@@ -652,7 +652,7 @@ const Bulletins = (() => {
         { table: { widths: ["*", 80, "*"], body: [[
           { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 7 }, { text: bulletinSettings.ministry || "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 7 }, { text: "DELEGATION REGIONALE DU CENTRE", fontSize: 7 }, { text: "DELEGATION DEPARTEMENTALE DU MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tél. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
           logo ? { image: "establishmentLogo", width: 68, alignment: "center", margin: [0, 18, 0, 0] } : { text: "", style: "emptyCell" },
-          { stack: [{ text: "REPUBLIC OF CAMEROUN", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 7 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 7 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 7 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "PO BOX : YDE - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+          { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 7 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 7 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 7 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 7 }, { text: bulletinSettings.institution || settings.schoolName, bold: true, fontSize: 8 }, { text: "PO BOX : YDE - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
         ]] }, layout: "noBorders", margin: [12, 8, 12, 30] },
         { text: "Tableau d’Honneur / HONOUR ROLL", style: "honorTitle", margin: [0, 0, 0, 22] },
         { text: "Le conseil de classe, en vertu des pouvoirs qui lui sont conférés décerne le tableau d’honneur", alignment: "center", fontSize: 10, margin: [0, 0, 0, 4] },
@@ -984,6 +984,9 @@ const Bulletins = (() => {
               ...Object.keys(rowsByGroup).flatMap((group) => {
                 const groupRows = rowsByGroup[group];
                 if (!groupRows.length) return [];
+                const groupTotalCoef = groupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
+                const groupTotalPoints = groupRows.reduce((sum, row) => sum + (row.average === null ? 0 : row.average * row.coefficient), 0);
+                const groupAverage = groupTotalCoef ? groupTotalPoints / groupTotalCoef : null;
                 return [
                   ...groupRows.map((row) => [
                     { text: row.subject.name, bold: true },

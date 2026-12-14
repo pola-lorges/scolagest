@@ -133,8 +133,11 @@ async function main() {
 
   assert.equal(definitions.length, 2);
   for (const [definitionIndex, definition] of definitions.entries()) {
-    const headerColumns = definition.content[0].table.body[0];
-    assert.equal(headerColumns.length, 3);
+    const headerColumns = definition.content.find((item) => item.columns)?.columns;
+    assert.ok(headerColumns, "PDF header is present");
+    assert.ok(definition.images.establishmentLogo, "Establishment logo is registered");
+    const identityTable = definition.content.find((item) => ["STUDENT NAME", "NOM ET PRENOM"].includes(item.table?.body?.[0]?.[0]?.text))?.table?.body;
+    assert.ok(identityTable, "Student identity table is present");
     const frenchHeader = headerColumns[0].stack.map((line) => line.text).join(" ");
     const englishHeader = headerColumns[2].stack.map((line) => line.text).join(" ");
     assert.equal(headerColumns[1].image, "establishmentLogo");
@@ -143,7 +146,6 @@ async function main() {
     assert.match(englishHeader, /REPUBLIC OF CAMEROON/);
     assert.match(frenchHeader, /FONDATION SCOLAIRE IRENE PATRINI RENATO/);
     assert.match(englishHeader, /IRENE PATRINI RENATO FOUNDATION SCHOOL/);
-    const identityTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME").table.body;
     assert.equal(identityTable[0][4].image, "studentPhoto");
     assert.equal(identityTable[0][4].rowSpan, 4);
     assert.equal(definition.images.studentPhoto, "data:image/png;base64,cropped-school-logo");
