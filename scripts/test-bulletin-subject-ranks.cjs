@@ -367,6 +367,7 @@ async function main() {
   assert.equal(definitions.at(-1).content[6].table.body[0][0].text, "Dorénavant, consultez les bulletins de notes de vos enfants sur l'application ScolaGest");
   assert.equal(definitions.at(-1).content[7].table.widths.length, 3);
   assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "AVERAGE OBTAINED IN 0/1 SUBJECT(S)");
+  assert.ok(definitions.at(-1).content.slice(3, 10).every((item) => item.fontSize >= 6), "bulletin body and footer remain readable");
 
   scopedStudentIds = ["target"];
   await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
@@ -399,6 +400,7 @@ async function main() {
       assert.equal(pages.length, 1, `bulletin ${index + 1}: single page`);
       for (const entry of pages[0].items.filter((item) => item.type === "line")) {
         assert.ok(entry.item.x >= 0 && entry.item.x + entry.item.getWidth() <= pages[0].pageSize.width, `bulletin ${index + 1}: text stays within the page`);
+        assert.ok(entry.item.y >= 0 && entry.item.y + entry.item.getHeight() <= pages[0].pageSize.height, `bulletin ${index + 1}: text stays within the page vertically`);
       }
     }
   }
