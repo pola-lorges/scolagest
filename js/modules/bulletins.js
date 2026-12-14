@@ -638,10 +638,11 @@ const Bulletins = (() => {
       defaultStyle: { font: "Roboto", fontSize: 10, color: "111111" },
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       background: () => ({ canvas: [
-        { type: "rect", x: 10, y: 10, w: 821.9, h: 575.3, lineWidth: 4, lineColor: "16834b" },
-        { type: "rect", x: 18, y: 18, w: 805.9, h: 559.3, lineWidth: 3, lineColor: "ed1c24" },
-        { type: "rect", x: 25, y: 25, w: 791.9, h: 545.3, lineWidth: 2, lineColor: "ffd900" },
-        { type: "polyline", points: [{ x: 420.95, y: 10 }, { x: 425, y: 19 }, { x: 435, y: 19 }, { x: 427, y: 25 }, { x: 430, y: 35 }, { x: 420.95, y: 29 }, { x: 412, y: 35 }, { x: 415, y: 25 }, { x: 407, y: 19 }, { x: 417, y: 19 }, { x: 420.95, y: 10 }], closePath: true, color: "ffd900", lineColor: "ffd900" },
+        { type: "rect", x: 10, y: 10, w: 821.9, h: 575.3, lineWidth: 4, lineColor: "16834b", color: "16834b" },
+        { type: "rect", x: 18, y: 18, w: 805.9, h: 559.3, lineWidth: 3, lineColor: "ed1c24", color: "ed1c24" },
+        { type: "rect", x: 25, y: 25, w: 791.9, h: 545.3, lineWidth: 2, lineColor: "ffd900", color: "ffd900" },
+        { type: "polyline", points: [{ x: 32, y: 32 }, { x: 809.9, y: 32 }, { x: 809.9, y: 563.3 }, { x: 32, y: 563.3 }, { x: 32, y: 32 }], closePath: true, color: "ffffff", lineColor: "ffffff", lineWidth: 1 },
+        { type: "polyline", points: [{ x: 420.95, y: 10 }, { x: 425, y: 19 }, { x: 435, y: 19 }, { x: 427, y: 25 }, { x: 430, y: 35 }, { x: 420.95, y: 29 }, { x: 412, y: 35 }, { x: 415, y: 25 }, { x: 407, y: 19 }, { x: 417, y: 19 }, { x: 420.95, y: 10 }], closePath: true, color: "ffd900", lineColor: "ffd900", lineWidth: 0.6 },
       ] }),
       content: [
         { table: { widths: ["*", 104, "*"], body: [[
@@ -660,24 +661,26 @@ const Bulletins = (() => {
           { text: "A l’élève :", width: 76, fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined((student.firstName + " " + student.lastName).toUpperCase(), 410, 17),
           { text: "Matricule", width: 75, fontSize: 12, margin: [14, 3, 0, 0] }, underlined(student.matricule || "-", 155, 16),
         ], margin: [5, 0, 0, 0] },
-        { columns: [{ text: "", width: 76 }, { text: "To the student", italics: true, fontSize: 8.5, width: 410 }, { text: "", width: 89 }, { text: "Registration No.", italics: true, fontSize: 8.5, width: 155 }], margin: [5, -1, 0, 5] },
+        { columns: [{ text: "", width: 76 }, { text: "To the student", italics: true, fontSize: 8.5, width: 410 }, { text: "", width: 89 }, { text: "Registration No.", italics: true, fontSize: 8.5, width: 155 }], margin: [5, -1, 0, 9] },
         { columns: [
           { text: "Né(e) le", width: 68, fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined(Utils.formatDate(student.dob), 145, 15),
           { text: "à", width: 42, alignment: "center", fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined((student.pob || "-").toUpperCase(), 166, 15),
           { text: "de la classe de", width: 110, fontSize: 12.5, margin: [9, 3, 0, 0] }, underlined(classItem.name, 175, 15),
         ], margin: [5, 0, 0, 0] },
-        { columns: [{ text: "", width: 68 }, { text: "Born on the", italics: true, fontSize: 8.5, width: 145 }, { text: "at", italics: true, fontSize: 8.5, width: 42, alignment: "center" }, { text: "", width: 166 }, { text: "of class", italics: true, fontSize: 8.5, width: 294, alignment: "center" }], margin: [5, -1, 0, 6] },
-        { columns: [{ text: "Pour son travail durant l’année scolaire", width: 292, fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined(settings.currentYear || "-", 175, 16)], margin: [5, 0, 0, 0] },
-        { text: "For his (her) work during the academic year", italics: true, fontSize: 8.5, margin: [5, -1, 0, 8] },
+        { columns: [{ text: "", width: 68 }, { text: "Born on the", italics: true, fontSize: 8.5, width: 145 }, { text: "at", italics: true, fontSize: 8.5, width: 42, alignment: "center" }, { text: "", width: 166 }, { text: "of class", italics: true, fontSize: 8.5, width: 294, alignment: "center" }], margin: [5, -1, 0, 10] },
+        { columns: [
+          { text: "Pour son travail durant l’année scolaire", width: 292, fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined(settings.currentYear || "-", 175, 16)],
+        margin: [5, 0, 0, 0] },
+        { text: "For his (her) work during the academic year", italics: true, fontSize: 8.5, margin: [5, -1, 0, 14] },
         { columns: [
           { width: "*", stack: [
             { columns: [{ text: "Moyenne obtenue", width: 145, fontSize: 12.5, margin: [0, 3, 0, 0] }, underlined(averageNumber.toFixed(2).replace(".", ","), 150, 16)] },
-            { text: "Average obtained", italics: true, fontSize: 8.5, margin: [0, -1, 0, 14] },
+            { text: "Average obtained", italics: true, fontSize: 8.5, margin: [0, -1, 0, 20] },
             checkboxLine(encouragement, "Avec encouragements"), checkboxLine(congratulations, "Avec félicitations"),
           ], margin: [5, 0, 0, 0] },
           { width: 285, stack: [
             { columns: [{ text: "Yaoundé, le", width: 105, alignment: "right", fontSize: 11.5, margin: [0, 3, 0, 0] }, underlined(frenchDate, 125, 12)] },
-            { text: "Done in Yaoundé on " + englishDate, italics: true, fontSize: 8.5, alignment: "right", margin: [0, -1, 5, 32] },
+            { text: "Done in Yaoundé on " + englishDate, italics: true, fontSize: 8.5, alignment: "right", margin: [0, -1, 5, 42] },
             { text: "LE PRINCIPAL / THE PRINCIPAL", bold: true, italics: true, alignment: "center", fontSize: 12.5 },
           ], margin: [0, 0, 5, 0] },
         ] },
