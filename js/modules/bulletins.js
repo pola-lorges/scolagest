@@ -611,7 +611,7 @@ const Bulletins = (() => {
     const underlined = (value, width, fontSize = 15) => ({
       stack: [
         { text: value || "-", bold: true, italics: true, fontSize, alignment: "center", margin: [0, -3, 0, 0] },
-        { canvas: [{ type: "line", x1: 0, y1: 0, x2: width, y2: 0, lineWidth: 0.7, lineColor: "333333" }] },
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: width, y2: 0, lineWidth: 0.7, lineColor: "#000000" }] },
       ], width,
     });
     const headerStack = (english) => [
@@ -626,16 +626,16 @@ const Bulletins = (() => {
     const checkboxLine = (checked, label) => ({ columns: [
       { text: label, italics: true, width: 138, fontSize: 10 },
       { canvas: [
-        { type: "rect", x: 0, y: 0, w: 15, h: 15, lineWidth: 1.2, lineColor: "000000" },
+        { type: "rect", x: 0, y: 0, w: 15, h: 15, lineWidth: 1.2, lineColor: "#000000" },
         ...(checked ? [
-          { type: "line", x1: 3, y1: 7, x2: 7, y2: 11, lineWidth: 1.4, lineColor: "16834b" },
-          { type: "line", x1: 7, y1: 11, x2: 13, y2: 3, lineWidth: 1.4, lineColor: "16834b" },
+          { type: "line", x1: 3, y1: 7, x2: 7, y2: 11, lineWidth: 1.4, lineColor: "#000000" },
+          { type: "line", x1: 7, y1: 11, x2: 13, y2: 3, lineWidth: 1.4, lineColor: "#000000" },
         ] : []),
       ], width: 18 },
     ], margin: [0, 2, 0, 3] });
-    return {
+    const definition = {
       pageSize: "A4", pageOrientation: "landscape", pageMargins: [50, 25, 50, 24],
-      defaultStyle: { font: "Roboto", fontSize: 10, color: "111111" },
+      defaultStyle: { font: "Roboto", fontSize: 10, color: "#000000" },
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       background: () => ({ canvas: [
         { type: "rect", x: 10, y: 10, w: 821.9, h: 575.3, lineWidth: 3, lineColor: "#007A5E", color: "#007A5E", fillOpacity: 0 },
@@ -650,9 +650,9 @@ const Bulletins = (() => {
           { stack: headerStack(true), alignment: "center" },
         ]] }, layout: "noBorders", margin: [0, 2, 0, 11] },
         { table: { widths: ["*", "auto", "auto", "auto", "*"], body: [[
-          "", { text: "Tableau d’Honneur", font: "Roboto", bold: true, italics: true, fontSize: 31, color: "1748a5", noWrap: true },
-          { text: " / ", bold: true, fontSize: 25, color: "1748a5", margin: [3, 4, 0, 0] },
-          { text: "HONOUR ROLL", bold: true, italics: true, fontSize: 22, margin: [0, 6, 0, 0] }, "",
+          "", { text: "Tableau d’Honneur", font: "Roboto", bold: true, italics: true, fontSize: 31, color: "#0B4F9F", noWrap: true },
+          { text: " / ", bold: true, fontSize: 25, color: "#000000", margin: [3, 4, 0, 0] },
+          { text: "HONOUR ROLL", bold: true, italics: true, fontSize: 22, color: "#000000", margin: [0, 6, 0, 0] }, "",
         ]] }, layout: "noBorders", margin: [0, 0, 0, 4] },
         { text: "Le conseil de classe, en vertu des pouvoirs qui lui sont conférés décerne le tableau d’honneur", alignment: "center", fontSize: 12.5, margin: [0, 0, 0, 1] },
         { text: "By virtue of the power conferred to it, the class council awards an honour roll", alignment: "center", italics: true, fontSize: 11.5, margin: [0, 0, 0, 12] },
@@ -685,6 +685,19 @@ const Bulletins = (() => {
         ] },
       ],
     };
+    const forceInteriorTextColor = (value) => {
+      if (Array.isArray(value)) {
+        value.forEach(forceInteriorTextColor);
+        return;
+      }
+      if (!value || typeof value !== "object") return;
+      if (Object.prototype.hasOwnProperty.call(value, "text")) {
+        value.color = value.text === "Tableau d’Honneur" ? "#0B4F9F" : "#000000";
+      }
+      Object.values(value).forEach(forceInteriorTextColor);
+    };
+    forceInteriorTextColor(definition.content);
+    return definition;
   }
 
   function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "", studentPhoto = "") {
@@ -801,7 +814,7 @@ const Bulletins = (() => {
       [{ text: text.birth, style: "labelCell" }, { text: Utils.formatDate(s.dob) + (english ? " in " : " à ") + (s.pob || "-"), style: "valueCell" }, { text: text.repeating, style: "labelCell" }, { text: english ? "No" : "Non", style: "valueCell" }],
       [{ text: text.classTeacher, style: "labelCell" }, { text: mainTeacher ? mainTeacher.firstName + " " + mainTeacher.lastName : "-", style: "valueCell" }, { text: text.classSize, style: "labelCell" }, { text: scoped ? "-" : classStudents.length, style: "valueCell" }],
     ];
-    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23 11 24 29v4H10z" fill="#8192a8"/></svg>`;
+    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23         11 24 29v4H10z" fill="#8192a8"/></svg>`;
     const studentPhotoCell = {
       ...(studentPhoto ? { image: "studentPhoto" } : { svg: avatarSvg }),
       fit: [68, 92], rowSpan: identityRows.length, alignment: "center", margin: [2, 2, 2, 2],

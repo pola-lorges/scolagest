@@ -137,8 +137,16 @@ async function main() {
     let scriptTitle = false;
     visit(definition.content, (value) => {
       if (value.text === "Tableau d’Honneur" && value.font === "Roboto" && value.bold && value.italics) scriptTitle = true;
+      if (Object.prototype.hasOwnProperty.call(value, "text")) {
+        const expectedColor = value.text === "Tableau d’Honneur" ? "#0B4F9F" : "#000000";
+        assert.equal(value.color, expectedColor, `content text color: ${JSON.stringify(value.text)}`);
+      }
+      if ((value.type === "line" || value.type === "rect") && value.lineColor) {
+        assert.equal(value.lineColor, "#000000", "honour roll interior strokes are black");
+      }
     });
     assert.ok(scriptTitle, "French title uses an elegant script-like serif style");
+    assert.equal(definition.defaultStyle.color, "#000000", "interior default text color is black");
     assert.equal(definition.content[0].table.widths[1], 104, "central logo column separates bilingual headers");
   }
 
