@@ -551,6 +551,120 @@ async function main() {
     assert.ok(categoryRows.every((row) => row[9].text.endsWith(" / 20")), `${classCase.name}: sous-totaux des catégories`);
   }
 
+  const technicalCases = [
+    {
+      id: "ih-1", name: "1ère année IH (come)",
+      categories: [
+        ["Anglais", "Correction orthographique", "Étude de texte", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Coupe", "Couture", "Dessin de mode", "Dessin technique", "Hygiène", "PCT", "Technologie"],
+      ],
+    },
+    {
+      id: "ih-2", name: "2ème année IH (come)",
+      categories: [
+        ["Anglais", "Correction orthographique", "Étude de texte", "Expression écrite", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Coupe", "Couture", "Dessin de mode", "Dessin technique", "Hygiène", "Mefor", "PCT", "Technologie"],
+      ],
+    },
+    {
+      id: "ih-3", name: "3ème année IH (come)",
+      categories: [
+        ["Anglais", "Correction orthographique", "Étude de texte", "Expression écrite", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Coupe", "Couture", "Dessin de mode", "Dessin technique", "Hygiène", "Mefor", "PCT", "Technologie"],
+      ],
+    },
+    {
+      id: "elec-1", name: "1ère année Électricité",
+      categories: [
+        ["Anglais", "Correction orthographique", "Expression écrite", "Étude de texte", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Circuit électrique", "Dessin technique", "Essaie et Mesure", "Hygiène", "PCT", "Schéma", "Technologie"],
+      ],
+    },
+    {
+      id: "elec-2", name: "2ème année Électricité",
+      categories: [
+        ["Anglais", "Correction orthographique", "Expression écrite", "Étude de texte", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Circuit électrique", "Dessin technique", "Essaie et Mesure", "Hygiène", "IERC", "Machine", "Mefor", "PCT", "Schéma", "Technologie"],
+      ],
+    },
+    {
+      id: "elec-3", name: "3ème année Électricité",
+      categories: [
+        ["Anglais", "Correction orthographique", "Expression écrite", "Étude de texte", "Expression orale", "ECM"],
+        ["Mathématiques", "Informatique"],
+        ["EPS", "Travail manuel", "Circuit électrique", "Dessin technique", "Essaie et Mesure", "Hygiène", "IERC", "Machine", "Mefor", "PCT", "Schéma", "Technologie"],
+      ],
+    },
+    {
+      id: "escom-1", name: "1ère année ESCOM",
+      categories: [
+        ["Anglais", "Correction orthographique", "Étude de texte", "Expression écrite", "Expression orale", "ECM", "Histoire / Géo"],
+        ["Mathématiques", "Informatique"],
+        ["Bureautique", "Commerce", "Comptabilité", "EPS", "Hygiène", "OTA", "Prise rapide de parole", "Rédaction professionnelle", "Travail manuel"],
+      ],
+    },
+  ];
+
+  for (const technicalCase of technicalCases) {
+    const names = technicalCase.categories.flat();
+    const caseSubjects = names.map((name, index) => ({ id: `${technicalCase.id}-subject-${index}`, name }));
+    const subjectTeachers = caseSubjects.map((subject) => ({
+      subjectId: subject.id,
+      coefficient: ({ "Mathématiques": 3, "Informatique": 2 })[subject.name] || 1,
+    }));
+    const target = { id: `${technicalCase.id}-target`, classId: technicalCase.id, firstName: "Technique", lastName: "Cible" };
+    const challenger = { id: `${technicalCase.id}-challenger`, classId: technicalCase.id, firstName: "Technique", lastName: "Concurrent" };
+    data.subjects.push(...caseSubjects);
+    data.classes.push({ id: technicalCase.id, name: technicalCase.name, subjectTeachers });
+    data.students.push(target, challenger);
+    caseSubjects.forEach((subject) => {
+      if (subject.name !== "Hygiène") {
+        data.grades.push({ studentId: target.id, subjectId: subject.id, term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: 12, max: 20 });
+      }
+      data.grades.push({ studentId: challenger.id, subjectId: subject.id, term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: 10, max: 20 });
+    });
+
+    controls.get("#bClass").value = technicalCase.id;
+    controls.get("#bStudent").value = target.id;
+    controls.get("#bTerm").value = "Trimestre 1";
+    controls.get("#bSequence").value = "Séquence 1";
+    await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
+    assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${technicalCase.name}: catégories techniques dans l'aperçu`);
+    assert.ok(!preview.innerHTML.includes("TOTAL DES AUTRES MATIERES"), `${technicalCase.name}: aucun groupe français générique`);
+    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+    const table = definitions.at(-1).content.find((item) => item.table?.body?.[0]?.[0]?.text === "Matière").table.body;
+    const categoryRows = table.filter((row) => expectedMiddleGroups.includes(row[0]?.text));
+    assert.deepEqual(JSON.parse(JSON.stringify(categoryRows.map((row) => row[0].text))), expectedMiddleGroups, `${technicalCase.name}: ordre des catégories`);
+    let categoryIndex = 0;
+    const actualCategories = expectedMiddleGroups.map(() => []);
+    table.slice(1).forEach((row) => {
+      const label = row[0]?.text;
+      if (expectedMiddleGroups.includes(label)) categoryIndex++;
+      else if (names.includes(label)) actualCategories[categoryIndex].push(label);
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(actualCategories)), technicalCase.categories, `${technicalCase.name}: toutes les matières sont dans leur catégorie`);
+    assert.equal(actualCategories.flat().length, names.length, `${technicalCase.name}: aucune matière existante omise`);
+    assert.deepEqual(JSON.parse(JSON.stringify(table.find((row) => row[0]?.text === "Hygiène").slice(2, 5))), ["-", "-", "-"], `${technicalCase.name}: note absente conservée`);
+    const assessed = caseSubjects.filter((subject) => subject.name !== "Hygiène");
+    const coefficientOf = (subject) => subjectTeachers.find((assignment) => assignment.subjectId === subject.id).coefficient;
+    const coefficientTotal = assessed.reduce((sum, subject) => sum + coefficientOf(subject), 0);
+    const pointsTotal = assessed.reduce((sum, subject) => sum + 12 * coefficientOf(subject), 0);
+    const summary = definitions.at(-1).content[5].table.body;
+    assert.equal(summary[1][1], "12.00 / 20", `${technicalCase.name}: moyenne générale recalculée sans la note absente`);
+    assert.equal(summary[2][1], "1 / 2", `${technicalCase.name}: rang recalculé`);
+    assert.equal(summary[3][1], `${pointsTotal.toFixed(2)} / ${(coefficientTotal * 20).toFixed(2)}`, `${technicalCase.name}: points recalculés`);
+    assert.equal(summary[4][1], coefficientTotal.toFixed(1), `${technicalCase.name}: coefficients recalculés`);
+    assert.equal(summary[1][8], "Oui", `${technicalCase.name}: tableau d'honneur recalculé`);
+    assert.equal(summary[2][8], "Non", `${technicalCase.name}: encouragement recalculé`);
+    assert.equal(summary[3][8], "Non", `${technicalCase.name}: félicitations recalculées`);
+    assert.ok(categoryRows.every((row) => row[9].text.endsWith(" / 20")), `${technicalCase.name}: sous-totaux calculés`);
+  }
+
   const distinctionSubject = { id: "distinction-subject", name: "Distinction" };
   data.subjects.push(distinctionSubject);
   data.classes.push({ id: "distinction-class", name: "Form 1 Distinctions", subjectTeachers: [{ subjectId: distinctionSubject.id }] });

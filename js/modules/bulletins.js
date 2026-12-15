@@ -124,8 +124,35 @@ const Bulletins = (() => {
     return { groups: FORM3_BULLETIN_GROUPS, language: null, level: "3" };
   }
 
+  function technicalProfile(className) {
+    const words = normalizedLabel(className).split(" ");
+    if (words.includes("ESCOM")) return { groups: MIDDLE_SCHOOL_GROUPS, type: "escom" };
+    if (words.includes("ELEC") || words.includes("ELECTRICITE")) return { groups: MIDDLE_SCHOOL_GROUPS, type: "electricity" };
+    if (words.includes("COME") || words.includes("IH")) return { groups: MIDDLE_SCHOOL_GROUPS, type: "ih" };
+    return null;
+  }
+
+  function technicalLiteratureSubject(normalized) {
+    return [
+      "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE",
+      "EXPRESSION ECRITE", "ETUDE DE TEXTE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
+    ].includes(normalized);
+  }
+
+  function technicalScienceSubject(normalized) {
+    return ["MATHEMATIQUE", "MATHEMATIQUES", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE"].includes(normalized)
+      || normalized.includes("COMPUTER SCIENCE");
+  }
+
   function subjectGroup(name, className) {
     const normalized = normalizedLabel(name);
+    const technical = technicalProfile(className);
+    if (technical) {
+      if (technicalLiteratureSubject(normalized)) return "literatureCulture";
+      if (technical.type === "escom" && ["HISTOIRE GEO", "HISTOIRE GEOGRAPHIE", "HISTOIRE"].includes(normalized)) return "literatureCulture";
+      if (technicalScienceSubject(normalized)) return "universalScience";
+      return "diverseEducation";
+    }
     if (esfProfile(className)) {
       if (["ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "EXPRESSION ECRITE", "ETUDE DE TEXTE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE"].includes(normalized)) return "literatureCulture";
       if (["MATHEMATIQUE", "MATHEMATIQUES", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE"].includes(normalized) || normalized.includes("COMPUTER SCIENCE")) return "universalScience";
@@ -165,6 +192,28 @@ const Bulletins = (() => {
   }
 
   function subjectOrderForClass(className) {
+    const technical = technicalProfile(className);
+    if (technical?.type === "ih") {
+      return [
+        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "ETUDE DE TEXTE", "EXPRESSION ECRITE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
+        "MATHEMATIQUES", "MATHEMATIQUE", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE",
+        "EPS", "TRAVAIL MANUEL", "COUPE", "COUTURE", "DESSIN DE MODE", "DESSIN TECHNIQUE", "HYGIENE", "MEFOR", "PCT", "TECHNOLOGIE",
+      ];
+    }
+    if (technical?.type === "electricity") {
+      return [
+        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "EXPRESSION ECRITE", "ETUDE DE TEXTE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
+        "MATHEMATIQUES", "MATHEMATIQUE", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE",
+        "EPS", "TRAVAIL MANUEL", "CIRCUIT ELECTRIQUE", "CIRCUITS ELECTRIQUES", "DESSIN TECHNIQUE", "ESSAIE ET MESURE", "ESSAI ET MESURE", "HYGIENE", "IERC", "MACHINE", "MEFOR", "PCT", "SCHEMA", "TECHNOLOGIE",
+      ];
+    }
+    if (technical?.type === "escom") {
+      return [
+        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "ETUDE DE TEXTE", "EXPRESSION ECRITE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE", "HISTOIRE GEO", "HISTOIRE GEOGRAPHIE", "HISTOIRE",
+        "MATHEMATIQUES", "MATHEMATIQUE", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE",
+        "BUREAUTIQUE", "COMMERCE", "COMPTABILITE", "EPS", "HYGIENE", "OTA", "PRISE RAPIDE DE PAROLE", "REDACTION PROFESSIONNELLE", "TRAVAIL MANUEL",
+      ];
+    }
     if (esfProfile(className)) {
       return [
         "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "ETUDE DE TEXTE", "EXPRESSION ECRITE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
@@ -414,7 +463,7 @@ const Bulletins = (() => {
     const scoped = Auth.scopedStudentIds();
     const english = isEnglishClass(c?.name);
     const text = bulletinTextForClass(c?.name);
-    const groupLabels = form3Profile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
+    const groupLabels = form3Profile(c?.name)?.groups || technicalProfile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
     const subjectIds = (c?.subjectTeachers || []).map((st) => st.subjectId);
     const subjects = Storage.all("subjects").filter((sub) => subjectIds.includes(sub.id)).sort((a, b) => Utils.compareFrenchNames(a.name, b.name));
     const teachers = [...Storage.all("teachers")].sort(Utils.comparePeople);
@@ -761,7 +810,7 @@ const Bulletins = (() => {
     const rank = ranking.findIndex((item) => item.student.id === studentId);
     const general = periodType === "term" ? termGeneralAverage(studentId, classId, term) : Grades.studentGeneralAverage(studentId, classId, term, selectedSequence);
     const classAverage = ranking.length ? ranking.reduce((sum, item) => sum + item.avg, 0) / ranking.length : null;
-    const groupLabels = form3Profile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
+    const groupLabels = form3Profile(c?.name)?.groups || technicalProfile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
     const rowsByGroup = Object.fromEntries(Object.keys(groupLabels).map((group) => [group, []]));
     subjects.forEach((subject) => {
       const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subject.id && grade.term === term && (periodType === "term" || Grades.gradeSequence(grade) === sequence)).filter(validGrade);
