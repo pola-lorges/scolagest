@@ -84,7 +84,7 @@ const context = {
     db: () => data,
     all: (name) => data[name] || [],
     get: (name, id) => (data[name] || []).find((item) => item.id === id) || null,
-    subjectCoefficient: (_classId, subjectId) => data.subjects.find((subject) => subject.id === subjectId)?.coefficient ?? 1,
+    subjectCoefficient: (classId, subjectId) => data.classes.find((item) => item.id === classId)?.subjectTeachers?.find((assignment) => assignment.subjectId === subjectId)?.coefficient ?? data.subjects.find((subject) => subject.id === subjectId)?.coefficient ?? 1,
     logAction: async () => {},
   },
   Auth: { scopedStudentIds: () => scopedStudentIds },
@@ -485,6 +485,72 @@ async function main() {
   assert.equal(missingSummary[1][1], "15.60 / 20");
   assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "AVERAGE OBTAINED IN 2/2 SUBJECT(S)");
 
+  const esfSubjects = [
+    "Anglais", "Correction orthographique", "Étude de texte", "Expression écrite", "Expression orale", "ECM",
+    "Mathématiques", "Informatique",
+    "EPS", "Travail manuel", "EAD", "Histoire / Géo", "Hygiène", "Législation", "Marketing", "Nutrition", "PGD", "SEL", "Technique culinaire",
+  ].map((name, index) => ({ id: `esf-subject-${index}`, name }));
+  data.subjects.push(...esfSubjects);
+  const esfCategories = [
+    esfSubjects.slice(0, 6).map((subject) => subject.name),
+    esfSubjects.slice(6, 8).map((subject) => subject.name),
+    esfSubjects.slice(8).map((subject) => subject.name),
+  ];
+  const esfClassCases = [
+    { id: "esf-1", name: "1ère année ESF", omitted: new Set(["Expression écrite", "Marketing"]) },
+    { id: "esf-2", name: "A2 ESF", omitted: new Set(["EAD", "PGD"]) },
+    { id: "esf-3", name: "3ème année ESF", omitted: new Set() },
+  ];
+  for (const classCase of esfClassCases) {
+    const assigned = esfSubjects.filter((subject) => !classCase.omitted.has(subject.name));
+    const subjectTeachers = assigned.map((subject) => ({
+      subjectId: subject.id,
+      coefficient: ({ "Mathématiques": 3, "Informatique": 2, "Technique culinaire": 4 })[subject.name] || 1,
+    }));
+    const target = { id: `${classCase.id}-target`, classId: classCase.id, firstName: "ESF", lastName: "Cible" };
+    const challenger = { id: `${classCase.id}-challenger`, classId: classCase.id, firstName: "ESF", lastName: "Concurrent" };
+    data.classes.push({ id: classCase.id, name: classCase.name, subjectTeachers });
+    data.students.push(target, challenger);
+    assigned.forEach((subject) => {
+      if (subject.name !== "Hygiène") {
+        const value = subject.name === "Mathématiques" ? 18 : subject.name === "Informatique" ? 6 : subject.name === "Anglais" ? 12 : 10;
+        data.grades.push({ studentId: target.id, subjectId: subject.id, term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value, max: 20 });
+      }
+      data.grades.push({ studentId: challenger.id, subjectId: subject.id, term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: 14, max: 20 });
+    });
+    controls.get("#bClass").value = classCase.id;
+    controls.get("#bStudent").value = target.id;
+    controls.get("#bTerm").value = "Trimestre 1";
+    controls.get("#bSequence").value = "Séquence 1";
+    await listeners.get("#btnGenerate:click")({ currentTarget: controls.get("#btnGenerate") });
+    assert.ok(expectedMiddleGroups.every((label) => preview.innerHTML.includes(label)), `${classCase.name}: catégories ESF dans l'aperçu`);
+    assert.ok(!preview.innerHTML.includes("TOTAL DES AUTRES MATIERES"), `${classCase.name}: aucun groupe générique`);
+    await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+    const table = definitions.at(-1).content.find((item) => item.table?.body?.[0]?.[0]?.text === "Matière").table.body;
+    const categoryRows = table.filter((row) => expectedMiddleGroups.includes(row[0]?.text));
+    assert.deepEqual(JSON.parse(JSON.stringify(categoryRows.map((row) => row[0].text))), expectedMiddleGroups, `${classCase.name}: ordre des catégories`);
+    let categoryIndex = 0;
+    const actualCategories = expectedMiddleGroups.map(() => []);
+    table.slice(1).forEach((row) => {
+      const label = row[0]?.text;
+      if (expectedMiddleGroups.includes(label)) categoryIndex++;
+      else if (esfSubjects.some((subject) => subject.name === label)) actualCategories[categoryIndex].push(label);
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(actualCategories)), esfCategories.map((category) => category.filter((name) => !classCase.omitted.has(name))), `${classCase.name}: matières propres par catégorie`);
+    assert.deepEqual(JSON.parse(JSON.stringify(table.find((row) => row[0]?.text === "Hygiène").slice(2, 5))), ["-", "-", "-"], `${classCase.name}: note absente affichée avec tirets`);
+    const assessed = assigned.filter((subject) => subject.name !== "Hygiène");
+    const coefficientOf = (subject) => subjectTeachers.find((assignment) => assignment.subjectId === subject.id).coefficient;
+    const valueOf = (subject) => subject.name === "Mathématiques" ? 18 : subject.name === "Informatique" ? 6 : subject.name === "Anglais" ? 12 : 10;
+    const coefficientTotal = assessed.reduce((sum, subject) => sum + coefficientOf(subject), 0);
+    const pointsTotal = assessed.reduce((sum, subject) => sum + valueOf(subject) * coefficientOf(subject), 0);
+    const summary = definitions.at(-1).content[5].table.body;
+    assert.equal(summary[1][1], `${(pointsTotal / coefficientTotal).toFixed(2)} / 20`, `${classCase.name}: moyenne générale pondérée`);
+    assert.equal(summary[2][1], "2 / 2", `${classCase.name}: rang recalculé`);
+    assert.equal(summary[3][1], `${pointsTotal.toFixed(2)} / ${(coefficientTotal * 20).toFixed(2)}`, `${classCase.name}: total des points`);
+    assert.equal(summary[4][1], coefficientTotal.toFixed(1), `${classCase.name}: total des coefficients`);
+    assert.ok(categoryRows.every((row) => row[9].text.endsWith(" / 20")), `${classCase.name}: sous-totaux des catégories`);
+  }
+
   const distinctionSubject = { id: "distinction-subject", name: "Distinction" };
   data.subjects.push(distinctionSubject);
   data.classes.push({ id: "distinction-class", name: "Form 1 Distinctions", subjectTeachers: [{ subjectId: distinctionSubject.id }] });
@@ -518,7 +584,7 @@ async function main() {
     }
   }
 
-  console.log("Form 1 and middle-school categories, requested language streams, and bulletin output: OK");
+  console.log("Form 1, ESF and middle-school categories, requested language streams, and bulletin output: OK");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

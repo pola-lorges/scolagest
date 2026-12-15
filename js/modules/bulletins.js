@@ -91,6 +91,12 @@ const Bulletins = (() => {
     return words.some((word) => /^FORM3$/.test(word)) || (words.includes("FORM") && words.includes("3"));
   }
 
+  function esfProfile(className) {
+    const words = normalizedLabel(className).split(" ");
+    if (!words.includes("ESF")) return null;
+    return { groups: MIDDLE_SCHOOL_GROUPS, language: null, level: words.find((word) => /^A[1-3]$/.test(word) || /^[1-3](ERE|EME)?$/.test(word))?.[1] || null };
+  }
+
   function bulletinTextForClass(className) {
     return isEnglishClass(className) ? ENGLISH_BULLETIN_TEXT : FRENCH_BULLETIN_TEXT;
   }
@@ -120,6 +126,11 @@ const Bulletins = (() => {
 
   function subjectGroup(name, className) {
     const normalized = normalizedLabel(name);
+    if (esfProfile(className)) {
+      if (["ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "EXPRESSION ECRITE", "ETUDE DE TEXTE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE"].includes(normalized)) return "literatureCulture";
+      if (["MATHEMATIQUE", "MATHEMATIQUES", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE"].includes(normalized) || normalized.includes("COMPUTER SCIENCE")) return "universalScience";
+      return "diverseEducation";
+    }
     if (isForm2Class(className)) {
       if (["ENGLISH LANGUAGE", "ENGLISH LITERATURE", "ENGLISH LITTERATURE", "FRENCH"].includes(normalized)) return "languages";
       if (["CITIZENSHIP", "CITYZENSHIP", "HOME ECONOMICS", "GEOGRAPHY", "HISTORY"].includes(normalized)) return "humanSocial";
@@ -154,6 +165,13 @@ const Bulletins = (() => {
   }
 
   function subjectOrderForClass(className) {
+    if (esfProfile(className)) {
+      return [
+        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "ETUDE DE TEXTE", "EXPRESSION ECRITE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
+        "MATHEMATIQUES", "MATHEMATIQUE", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE",
+        "EPS", "TRAVAIL MANUEL", "EAD", "HISTOIRE", "GEOGRAPHIE", "HISTOIRE GEO", "HISTOIRE GEOGRAPHIE", "HISTOIRE GEOGRAPHIE GEO", "HYGIENE", "LEGISLATION", "MARKETING", "NUTRITION", "PGD", "SEL", "TECHNIQUE CULINAIRE", "TECHNIQUES CULINAIRES",
+      ];
+    }
     if (isForm2Class(className)) {
       return [
         "ENGLISH LANGUAGE", "ENGLISH LITERATURE", "ENGLISH LITTERATURE", "FRENCH",
@@ -190,8 +208,8 @@ const Bulletins = (() => {
     const subjectOrder = subjectOrderForClass(className);
     const leftOrder = subjectOrder.indexOf(leftName);
     const rightOrder = subjectOrder.indexOf(rightName);
-    const leftIndex = leftOrder < 0 ? BULLETIN_SUBJECT_ORDER.length : leftOrder;
-    const rightIndex = rightOrder < 0 ? BULLETIN_SUBJECT_ORDER.length : rightOrder;
+    const leftIndex = leftOrder < 0 ? subjectOrder.length : leftOrder;
+    const rightIndex = rightOrder < 0 ? subjectOrder.length : rightOrder;
     return leftIndex - rightIndex || leftName.localeCompare(rightName);
   }
 
@@ -396,7 +414,7 @@ const Bulletins = (() => {
     const scoped = Auth.scopedStudentIds();
     const english = isEnglishClass(c?.name);
     const text = bulletinTextForClass(c?.name);
-    const groupLabels = form3Profile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
+    const groupLabels = form3Profile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
     const subjectIds = (c?.subjectTeachers || []).map((st) => st.subjectId);
     const subjects = Storage.all("subjects").filter((sub) => subjectIds.includes(sub.id)).sort((a, b) => Utils.compareFrenchNames(a.name, b.name));
     const teachers = [...Storage.all("teachers")].sort(Utils.comparePeople);
@@ -743,7 +761,7 @@ const Bulletins = (() => {
     const rank = ranking.findIndex((item) => item.student.id === studentId);
     const general = periodType === "term" ? termGeneralAverage(studentId, classId, term) : Grades.studentGeneralAverage(studentId, classId, term, selectedSequence);
     const classAverage = ranking.length ? ranking.reduce((sum, item) => sum + item.avg, 0) / ranking.length : null;
-    const groupLabels = form3Profile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
+    const groupLabels = form3Profile(c?.name)?.groups || esfProfile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
     const rowsByGroup = Object.fromEntries(Object.keys(groupLabels).map((group) => [group, []]));
     subjects.forEach((subject) => {
       const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subject.id && grade.term === term && (periodType === "term" || Grades.gradeSequence(grade) === sequence)).filter(validGrade);
