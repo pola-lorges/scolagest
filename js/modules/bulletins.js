@@ -536,10 +536,18 @@ const Bulletins = (() => {
     const filename = `Bulletins-${periodName}-${classItem?.name || "classe"}.pdf`;
     try {
       const logo = await loadLogoDataUrl();
-      const studentPhotos = await Promise.all(students.map(loadStudentPhotoDataUrl));
-      const definitions = students.map((student, index) => buildBulletinPdfDefinition(student.id, classId, term, sequence, periodType, logo, studentPhotos[index]));
-      const first = definitions.shift();
-      definitions.forEach((definition) => first.content.push({ text: "", pageBreak: "before" }, ...definition.content));
+      let first = null;
+      for (const [index, student] of students.entries()) {
+        const studentPhoto = await loadStudentPhotoDataUrl(student);
+        const studentPhotoKey = `studentPhoto${index + 1}`;
+        const definition = buildBulletinPdfDefinition(student.id, classId, term, sequence, periodType, logo, studentPhoto, studentPhotoKey);
+        if (!first) {
+          first = definition;
+          continue;
+        }
+        first.content.push({ text: "", pageBreak: "before" }, ...definition.content);
+        first.images = { ...(first.images || {}), ...(definition.images || {}) };
+      }
       await Utils.downloadPdfMake(first, filename);
       await Storage.logAction(`Téléchargement de bulletins ${periodType === "term" ? "trimestriels" : "séquentiels"} : classe « ${classItem?.name || "classe"} », période « ${periodName} », ${students.length} élève(s), fichier « ${filename} »`);
       Utils.toast(`Bulletins ${periodType === "term" ? "trimestriels" : "séquentiels"} PDF téléchargés`, "success");
@@ -700,7 +708,7 @@ const Bulletins = (() => {
     return definition;
   }
 
-  function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "", studentPhoto = "") {
+  function buildBulletinPdfDefinition(studentId, classId, term, sequence, periodType = "sequence", logo = "", studentPhoto = "", studentPhotoKey = "studentPhoto") {
     const s = Storage.get("students", studentId);
     const c = Storage.get("classes", classId);
     const settings = Storage.db().settings;
@@ -816,7 +824,7 @@ const Bulletins = (() => {
     ];
     const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23  11  24 29v4H10z" fill="#8192a8"/></svg>`;
     const studentPhotoCell = {
-      ...(studentPhoto ? { image: "studentPhoto" } : { svg: avatarSvg }),
+      ...(studentPhoto ? { image: studentPhotoKey } : { svg: avatarSvg }),
       width: 76, height: 304 / 3, rowSpan: identityRows.length, alignment: "center", margin: [0, 0, 0, 0],
     };
     const identityRowsWithPhoto = identityRows.map((row, index) => index === 0
@@ -848,7 +856,7 @@ const Bulletins = (() => {
         summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" },
         emptyCell: { text: "", fillColor: "white", color: "black" },
       },
-      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { studentPhoto } : {}) } } : {}),
+      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { [studentPhotoKey]: studentPhoto } : {}) } } : {}),
       defaultStyle: { font: "Roboto", fontSize: 8 },
     };
   }

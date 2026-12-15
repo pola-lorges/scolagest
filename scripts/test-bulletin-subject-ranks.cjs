@@ -17,7 +17,7 @@ const data = {
   ],
   students: [
     { id: "target", classId: "form1", firstName: "Test", lastName: "Eleve", photo: "data:image/png;base64,c3R1ZGVudC1waG90bw==" },
-    { id: "second", classId: "form1", firstName: "Second", lastName: "Eleve" },
+    { id: "second", classId: "form1", firstName: "Second", lastName: "Eleve", photo: "data:image/png;base64,c2Vjb25kLXN0dWRlbnQtcGhvdG8=" },
     { id: "third", classId: "form1", firstName: "Third", lastName: "Eleve" },
   ],
   teachers: [],
@@ -39,7 +39,7 @@ data.grades.push(
 
 const listeners = new Map();
 const controls = new Map();
-for (const selector of ["#bClass", "#bTerm", "#bSequence", "#bStudent", "#btnGenerate", "#btnDownloadSequence", "#btnDownloadTerm"]) {
+for (const selector of ["#bClass", "#bTerm", "#bSequence", "#bStudent", "#btnGenerate", "#btnDownloadSequence", "#btnDownloadTerm", "#btnDownloadSequenceAll"]) {
   controls.set(selector, { value: selector === "#bClass" ? "form1" : selector === "#bTerm" ? "Trimestre 1" : selector === "#bSequence" ? "Séquence 1" : "target", addEventListener: (event, callback) => listeners.set(`${selector}:${event}`, callback) });
 }
 const preview = { innerHTML: "" };
@@ -51,14 +51,20 @@ const pdfText = (definition) => definition.content.flatMap((item) => item.text ?
 class TestImage {
   naturalWidth = 100;
   naturalHeight = 100;
-  set src(value) { this.onload(); }
+  set src(value) { this.source = value; this.onload(); }
 }
 function testCanvas() {
+  let studentPhotoSource = "";
   return {
     width: 0,
     height: 0,
     getContext: () => ({
-      drawImage(...args) { if (args[0] instanceof TestImage && args.length === 9) studentPhotoCropCalls.push(args); },
+      drawImage(...args) {
+        if (args[0] instanceof TestImage && args.length === 9) {
+          studentPhotoCropCalls.push(args);
+          studentPhotoSource = args[0].source;
+        }
+      },
       getImageData: (_x, _y, width, height) => {
         const data = new Uint8ClampedArray(width * height * 4);
         for (let offset = 0; offset < data.length; offset += 4) data.set([255, 255, 255, 255], offset);
@@ -68,7 +74,9 @@ function testCanvas() {
         return { data, width, height };
       },
     }),
-    toDataURL: () => "data:image/png;base64,cropped-school-logo",
+    toDataURL: () => studentPhotoSource === "data:image/png;base64,c3R1ZGVudC1waG90bw=="
+      ? "data:image/png;base64,cropped-school-logo"
+      : studentPhotoSource || "data:image/png;base64,cropped-school-logo",
   };
 }
 const context = {
@@ -189,6 +197,21 @@ async function main() {
     const bulletinText = definition.content.flatMap((item) => item.text ? [item.text] : item.table?.body?.flatMap((row) => row.flatMap((cell) => [cell.text, ...(cell.stack || []).map((entry) => entry.text)].filter((value) => typeof value === "string"))) || [] ).join(" ");
     assert.ok(!forbiddenFrenchLabels.test(bulletinText));
   }
+
+  await listeners.get("#btnDownloadSequenceAll:click")({ currentTarget: controls.get("#btnDownloadSequenceAll") });
+  const classDefinition = definitions.at(-1);
+  const classIdentityTables = classDefinition.content
+    .filter((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME")
+    .map((item) => item.table.body);
+  assert.equal(classIdentityTables.length, 3, "one identity table per student bulletin");
+  const classPhotoCells = classIdentityTables.map((table) => table[0][4]);
+  assert.equal(classPhotoCells[0].image, "studentPhoto1");
+  assert.equal(classPhotoCells[1].image, "studentPhoto2");
+  assert.notEqual(classPhotoCells[0].image, classPhotoCells[1].image, "PDFMake photo keys are student-specific");
+  assert.equal(classDefinition.images.studentPhoto1, "data:image/png;base64,cropped-school-logo");
+  assert.equal(classDefinition.images.studentPhoto2, "data:image/png;base64,c2Vjb25kLXN0dWRlbnQtcGhvdG8=");
+  assert.ok(classPhotoCells[2].svg, "student without a photo keeps only the placeholder");
+  assert.equal(classPhotoCells[2].image, undefined, "student without a photo has no image reference");
 
   const firstTermSummary = definitions[1].content[5].table.body;
   assert.deepEqual(JSON.parse(JSON.stringify(firstTermSummary[2].slice(2, 5))), ["-", "-", "-"]);
