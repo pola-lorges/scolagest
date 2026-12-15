@@ -25,6 +25,7 @@ const context = {
     db: () => data,
     all: (collection) => data[collection] || [],
     get: (collection, id) => (data[collection] || []).find((item) => item.id === id) || null,
+    subjectCoefficient: (_classId, subjectId) => data.subjects.find((subject) => subject.id === subjectId)?.coefficient ?? 1,
   },
   Auth: { scopedStudentIds: () => null, getCurrentUser: () => ({ role: "ADMIN" }) },
   Permissions: { canEdit: () => true },
@@ -67,4 +68,21 @@ data.grades.push(
   { studentId: "student1", classId: "class1", subjectId: "subject1", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation hebdomadaire", value: 20, max: 20 },
 );
 assert.equal(context.Grades.studentAverageForSequence("student1", "subject1", "Trimestre 1", "Séquence 1"), 13);
-console.log("Évaluations automatiques et moyenne pondérée : OK");
+
+const weeklySequenceOne = data.grades.find((grade) => grade.type === "Évaluation hebdomadaire");
+weeklySequenceOne.value = "";
+assert.equal(context.Grades.studentAverageForSequence("student1", "subject1", "Trimestre 1", "Séquence 1"), 10, "une seule note de séquence est utilisée à 100 %");
+data.grades.push(
+  { studentId: "student1", classId: "class1", subjectId: "subject1", term: "Trimestre 1", sequence: "Séquence 2", type: "Évaluation hebdomadaire", value: 20, max: 20 },
+  { studentId: "student1", classId: "class1", subjectId: "subject2", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: "", max: 20 },
+);
+data.subjects.push({ id: "subject2", name: "Matière non notée", coefficient: 7 });
+data.classes[0].subjectTeachers.push({ subjectId: "subject2", teacherId: "teacher1" });
+data.subjects[0].coefficient = 2;
+assert.equal(context.Grades.studentAverageForSequence("student1", "subject1", "Trimestre 1", "Séquence 2"), 20, "une composante hebdomadaire seule reste une moyenne valide");
+assert.equal(context.Grades.studentAverageForSubject("student1", "subject1", "Trimestre 1"), 15, "la moyenne matière ignore les séquences absentes");
+assert.equal(context.Grades.studentAverageForSubject("student1", "subject2", "Trimestre 1"), null, "une matière entièrement non renseignée reste absente");
+assert.equal(context.Grades.studentGeneralAverage("student1", "class1", "Trimestre 1"), 15, "le coefficient de la matière absente est exclu");
+assert.equal(context.Grades.studentAverageForSequence("student1", "subject1", "Trimestre 2", "Séquence 3"), null, "une séquence sans note reste absente");
+
+console.log("Évaluations automatiques, composantes manquantes et moyenne pondérée : OK");

@@ -539,7 +539,13 @@ const Grades = (() => {
     const grades = Storage.all("grades").filter((g) => g.studentId === studentId && g.subjectId === subjectId && g.term === term && gradeSequence(g) === sequence);
     if (grades.length === 0) return null;
     const categoryAverages = { harmonized: [], weekly: [] };
-    grades.forEach((grade) => categoryAverages[evaluationCategory(grade.type)].push((grade.value / grade.max) * 20));
+    grades.forEach((grade) => {
+      const value = Number(grade.value);
+      const max = Number(grade.max);
+      if (grade.value === "" || grade.value === null || grade.value === undefined || grade.max === "" || grade.max === null || grade.max === undefined || !Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return;
+      categoryAverages[evaluationCategory(grade.type)].push((value / max) * 20);
+    });
+    // Une composante absente n'annule pas la composante renseignée.
     const harmonized = categoryAverages.harmonized.length
       ? categoryAverages.harmonized.reduce((sum, value) => sum + value, 0) / categoryAverages.harmonized.length
       : null;

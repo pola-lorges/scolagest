@@ -84,7 +84,7 @@ const context = {
     db: () => data,
     all: (name) => data[name] || [],
     get: (name, id) => (data[name] || []).find((item) => item.id === id) || null,
-    subjectCoefficient: () => 1,
+    subjectCoefficient: (_classId, subjectId) => data.subjects.find((subject) => subject.id === subjectId)?.coefficient ?? 1,
     logAction: async () => {},
   },
   Auth: { scopedStudentIds: () => scopedStudentIds },
@@ -149,7 +149,7 @@ async function main() {
     assert.equal(headerColumns[1].image, "establishmentLogo");
     assert.equal(definition.images.establishmentLogo, "data:image/png;base64,cropped-school-logo");
     assert.match(frenchHeader, /REPUBLIQUE DU CAMEROUN/);
-    assert.match(englishHeader, /REPUBLIC OF CAMEROON/);
+    assert.match(englishHeader, /REPUBLIC OF CAMER\x4f{2}N/);
     assert.match(frenchHeader, /FONDATION SCOLAIRE IRENE PATRINI RENATO/);
     assert.match(englishHeader, /IRENE PATRINI RENATO FOUNDATION SCHOOL/);
     const identityTableItem = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "STUDENT NAME");
@@ -184,7 +184,7 @@ async function main() {
       assert.equal(mathematicsRow[4], "14.00");
       assert.equal(table.find((row) => row[0]?.text === "Biology")[2], "4.00");
       assert.equal(table.find((row) => row[0]?.text === "Biology")[3], "-");
-      assert.equal(table.find((row) => row[0]?.text === "Biology")[4], "2.00");
+      assert.equal(table.find((row) => row[0]?.text === "Biology")[4], "4.00");
     }
     const groupLabels = Array.from(table, (row) => row[0]?.text).filter((text) => typeof text === "string" && text.startsWith("TOTAL OF"));
     assert.deepEqual(groupLabels, expectedGroups);
@@ -304,7 +304,7 @@ async function main() {
     assert.ok(identityTable[0][4].svg, `${classCase.name}: avatar fallback when photo is missing`);
     const frenchHeaderColumns = definition.content[0].table.body[0];
     assert.match(frenchHeaderColumns[0].stack.map((line) => line.text).join(" "), /REPUBLIQUE DU CAMEROUN/);
-    assert.match(frenchHeaderColumns[2].stack.map((line) => line.text).join(" "), /REPUBLIC OF CAMEROON/);
+    assert.match(frenchHeaderColumns[2].stack.map((line) => line.text).join(" "), /REPUBLIC OF CAMER\x4f{2}N/);
     const table = definition.content.find((item) => ["Subject", "Matière"].includes(item.table?.body?.[0]?.[0]?.text)).table.body;
     assert.equal(table[0][0].text, "Matière", `${classCase.name}: French PDF table header`);
     assert.ok(table[0].some((cell) => cell.text === "Moyenne trimestrielle /20"), `${classCase.name}: French quarterly average column`);
@@ -386,7 +386,7 @@ async function main() {
   let termMath = termTable.find((row) => row[0]?.text === "Mathematics");
   assert.deepEqual(JSON.parse(JSON.stringify(termMath.slice(2, 5))), ["12.00", "16.00", "14.00"]);
   let summary = definitions.at(-1).content[5].table.body;
-  assert.deepEqual(JSON.parse(JSON.stringify(summary[2].slice(2, 5))), ["1", "2", "8.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(summary[2].slice(2, 5))), ["1", "2", "9.00"]);
   assert.deepEqual(JSON.parse(JSON.stringify(summary[3].slice(2, 5))), ["-", "-", "-"]);
   assert.equal(summary[1][8], "Yes");
   assert.equal(summary[2][8], "Yes");
@@ -403,7 +403,7 @@ async function main() {
   assert.deepEqual(Array.from(summary[0], (cell) => cell.colSpan).filter(Boolean), [2, 3, 2, 2, 2]);
   assert.equal(summary[1][1], "8.00 / 20");
   assert.equal(summary[2][2], "1");
-  assert.equal(summary[2][4], "8.00");
+  assert.equal(summary[2][4], "9.00");
   assert.equal(summary[3][2], "2");
   assert.equal(summary[3][4], "14.00");
   assert.equal(summary[3][1], "8.00 / 20.00");
@@ -422,7 +422,7 @@ async function main() {
   const scopedSummary = definitions.at(-1).content[5].table.body;
   assert.equal(scopedSummary[2][1], "-");
   assert.equal(scopedSummary[2][3], "-");
-  assert.equal(scopedSummary[2][4], "8.00");
+  assert.equal(scopedSummary[2][4], "9.00");
   assert.ok(scopedSummary.slice(1).every((row) => row[6] === "-"));
   scopedStudentIds = null;
 
@@ -436,10 +436,61 @@ async function main() {
   assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "A LA MOYENNE DANS 0/16 MATIERE(S)");
   assert.ok(definitions.at(-1).content[7].table.body[1][1].stack[1].text.includes("Correction orthographique"));
 
+  const missingSubjects = [
+    { id: "missing-harmonized", name: "Mathematics Missing", coefficient: 2 },
+    { id: "missing-weekly", name: "Biology Missing", coefficient: 3 },
+    { id: "missing-all", name: "Chemistry Missing", coefficient: 9 },
+  ];
+  data.subjects.push(...missingSubjects);
+  data.classes.push({ id: "missing-class", name: "Form 1 Missing", subjectTeachers: missingSubjects.map((subject) => ({ subjectId: subject.id })) });
+  data.students.push({ id: "missing-student", classId: "missing-class", firstName: "Missing", lastName: "Notes" });
+  data.grades.push(
+    { studentId: "missing-student", subjectId: "missing-harmonized", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: 12, max: 20 },
+    { studentId: "missing-student", subjectId: "missing-harmonized", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation hebdomadaire", value: "", max: 20 },
+    { studentId: "missing-student", subjectId: "missing-weekly", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation hebdomadaire", value: 18, max: 20 },
+    { studentId: "missing-student", subjectId: "missing-all", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value: null, max: 20 },
+  );
+  controls.get("#bClass").value = "missing-class";
+  controls.get("#bStudent").value = "missing-student";
+  controls.get("#bTerm").value = "Trimestre 1";
+  controls.get("#bSequence").value = "Séquence 1";
+
+  await listeners.get("#btnDownloadSequence:click")({ currentTarget: controls.get("#btnDownloadSequence") });
+  let missingTable = definitions.at(-1).content.find((item) => item.table?.body?.[0]?.[0]?.text === "Subject").table.body;
+  let harmonizedRow = missingTable.find((row) => row[0]?.text === "Mathematics Missing");
+  let weeklyRow = missingTable.find((row) => row[0]?.text === "Biology Missing");
+  let absentRow = missingTable.find((row) => row[0]?.text === "Chemistry Missing");
+  assert.deepEqual(JSON.parse(JSON.stringify(harmonizedRow.slice(2, 5))), ["12.00", "-", "12.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(weeklyRow.slice(2, 5))), ["-", "18.00", "18.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(absentRow.slice(2, 5))), ["-", "-", "-"]);
+  assert.equal(absentRow[6], "-", "la matière absente n’a ni points pondérés ni zéro");
+  let missingGroup = missingTable.find((row) => row[0]?.text === "TOTAL OF OTHER SUBJECTS");
+  assert.equal(missingGroup[5].text, "5.0", "le coefficient de la matière absente est exclu du groupe");
+  assert.equal(missingGroup[6].text, "78.00");
+  assert.equal(missingGroup[9].text, "15.60 / 20");
+  let missingSummary = definitions.at(-1).content[5].table.body;
+  assert.equal(missingSummary[1][1], "15.60 / 20");
+  assert.equal(missingSummary[3][1], "78.00 / 100.00");
+  assert.equal(missingSummary[4][1], "5.0");
+
+  await listeners.get("#btnDownloadTerm:click")({ currentTarget: controls.get("#btnDownloadTerm") });
+  missingTable = definitions.at(-1).content.find((item) => item.table?.body?.[0]?.[0]?.text === "Subject").table.body;
+  harmonizedRow = missingTable.find((row) => row[0]?.text === "Mathematics Missing");
+  weeklyRow = missingTable.find((row) => row[0]?.text === "Biology Missing");
+  absentRow = missingTable.find((row) => row[0]?.text === "Chemistry Missing");
+  assert.deepEqual(JSON.parse(JSON.stringify(harmonizedRow.slice(2, 5))), ["12.00", "-", "12.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(weeklyRow.slice(2, 5))), ["18.00", "-", "18.00"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(absentRow.slice(2, 5))), ["-", "-", "-"]);
+  missingSummary = definitions.at(-1).content[5].table.body;
+  assert.equal(missingSummary[1][1], "15.60 / 20");
+  assert.equal(definitions.at(-1).content[7].table.body[1][1].stack[0].text, "AVERAGE OBTAINED IN 2/2 SUBJECT(S)");
+
   const distinctionSubject = { id: "distinction-subject", name: "Distinction" };
   data.subjects.push(distinctionSubject);
   data.classes.push({ id: "distinction-class", name: "Form 1 Distinctions", subjectTeachers: [{ subjectId: distinctionSubject.id }] });
   controls.get("#bClass").value = "distinction-class";
+  controls.get("#bTerm").value = "Trimestre 3";
+  controls.get("#bSequence").value = "Séquence 5";
   for (const [average, expected] of [[11.99, ["No", "No", "No"]], [12, ["Yes", "No", "No"]], [14, ["Yes", "Yes", "No"]], [16, ["Yes", "Yes", "Yes"]]]) {
     const studentId = `distinction-${String(average).replace(".", "-")}`;
     data.students.push({ id: studentId, classId: "distinction-class", firstName: "Test", lastName: String(average) });

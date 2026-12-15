@@ -327,15 +327,26 @@ const Bulletins = (() => {
   }
 
   function categoryAverage(grades, category) {
-    const values = grades.filter((grade) => evaluationCategory(grade.type) === category).map((grade) => (grade.value / grade.max) * 20);
+    const values = grades.filter(validGrade).filter((grade) => evaluationCategory(grade.type) === category).map((grade) => {
+      const value = Number(grade.value);
+      const max = Number(grade.max);
+      return Number.isFinite(value) && Number.isFinite(max) && max > 0 ? (value / max) * 20 : null;
+    }).filter((value) => value !== null);
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  }
+
+  function validGrade(grade) {
+    const value = Number(grade.value);
+    const max = Number(grade.max);
+    return grade.value !== "" && grade.value !== null && grade.value !== undefined && grade.max !== "" && grade.max !== null && grade.max !== undefined && Number.isFinite(value) && Number.isFinite(max) && max > 0;
   }
 
   function termSubjectAverage(studentId, subjectId, term) {
     const sequences = Grades.sequencesForTerm(term);
-    const averages = sequences.map((sequence) => Grades.studentAverageForSubject(studentId, subjectId, term, sequence));
-    if (!averages.some((average) => average !== null)) return null;
-    return averages.reduce((sum, average) => sum + (average ?? 0), 0) / sequences.length;
+    const averages = sequences
+      .map((sequence) => Grades.studentAverageForSubject(studentId, subjectId, term, sequence))
+      .filter((average) => average !== null);
+    return averages.length ? averages.reduce((sum, average) => sum + average, 0) / averages.length : null;
   }
 
   function termGeneralAverage(studentId, classId, term) {
@@ -396,7 +407,7 @@ const Bulletins = (() => {
       const avg = Grades.studentAverageForSubject(studentId, subj.id, term, sequence);
       const st = (c.subjectTeachers || []).find((x) => x.subjectId === subj.id);
       const teacher = teachers.find((t) => t.id === st?.teacherId);
-      const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subj.id && grade.term === term && Grades.gradeSequence(grade) === sequence);
+      const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subj.id && grade.term === term && Grades.gradeSequence(grade) === sequence).filter(validGrade);
       return { subj, avg, teacher, grades, coefficient: Storage.subjectCoefficient(classId, subj.id), harmonizedAverage: categoryAverage(grades, "harmonized"), weeklyAverage: categoryAverage(grades, "weekly") };
     });
     const rowsByGroup = Object.fromEntries(Object.keys(groupLabels).map((group) => [group, rows.filter((row) => subjectGroup(row.subj.name, c?.name) === group).sort((a, b) => compareBulletinSubjects(a, b, c?.name))]));
@@ -465,8 +476,9 @@ const Bulletins = (() => {
           <thead><tr><th>${text.subject}</th><th>${text.harmonized}</th><th>${text.weekly}</th><th>${text.average}</th><th>${text.coefficient}</th><th>${text.teacher}</th><th>${text.appreciation}</th></tr></thead>
           ${Object.entries(rowsByGroup).map(([group, groupRows]) => {
             if (!groupRows.length) return "";
-            const totalCoefficient = groupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
-            const totalPoints = groupRows.reduce((sum, row) => sum + (row.avg === null ? 0 : row.avg * row.coefficient), 0);
+            const assessedGroupRows = groupRows.filter((row) => row.avg !== null);
+            const totalCoefficient = assessedGroupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
+            const totalPoints = assessedGroupRows.reduce((sum, row) => sum + row.avg * row.coefficient, 0);
             const groupAverage = totalCoefficient ? totalPoints / totalCoefficient : null;
             return `<tbody>${groupRows
               .map(
@@ -734,7 +746,7 @@ const Bulletins = (() => {
     const groupLabels = form3Profile(c?.name)?.groups || middleSchoolProfile(c?.name)?.groups || (english ? BULLETIN_GROUPS : FRENCH_BULLETIN_GROUPS);
     const rowsByGroup = Object.fromEntries(Object.keys(groupLabels).map((group) => [group, []]));
     subjects.forEach((subject) => {
-      const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subject.id && grade.term === term && (periodType === "term" || Grades.gradeSequence(grade) === sequence));
+      const grades = Storage.all("grades").filter((grade) => grade.studentId === studentId && grade.subjectId === subject.id && grade.term === term && (periodType === "term" || Grades.gradeSequence(grade) === sequence)).filter(validGrade);
       const average = averageForSubject(subject.id);
       const classRanking = scoped ? [] : periodType === "term" ? termClassRankingForSubject(classId, subject.id, term) : Grades.classRankingForSubject(classId, subject.id, term, selectedSequence);
       const classSubjectAverage = scoped ? null : periodType === "term" ? termClassAverageForSubject(classId, subject.id, term) : Grades.classAverageForSubject(classId, subject.id, term, selectedSequence);
@@ -778,8 +790,9 @@ const Bulletins = (() => {
           row.grades.length, appreciationFromAvg(row.average, english),
         ]);
       });
-      const totalCoef = groupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
-      const totalPoints = groupRows.reduce((sum, row) => sum + (row.average === null ? 0 : row.average * row.coefficient), 0);
+      const assessedGroupRows = groupRows.filter((row) => row.average !== null);
+      const totalCoef = assessedGroupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
+      const totalPoints = assessedGroupRows.reduce((sum, row) => sum + row.average * row.coefficient, 0);
       const groupAverage = totalCoef ? totalPoints / totalCoef : null;
       body.push([
         { text: groupLabels[group], colSpan: totalLabelColumnCount, bold: true, fillColor: "#4abdec", color: "#000000" },
