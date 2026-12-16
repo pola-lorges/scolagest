@@ -43,6 +43,7 @@ const Storage = (() => {
   let remoteReady = false;
   let remoteReadOnly = false;
   let saveTimer = null;
+  let genderCorrectionReport = { corrected: [], doubtful: [] };
   const listeners = new Set();
 
   const COLLECTION_LABELS = {
@@ -328,6 +329,7 @@ const Storage = (() => {
     db.settings.schoolName = name;
     db.settings.bulletin.institution = name;
     seed();
+    genderCorrectionReport = typeof Utils.correctObviousStudentGenders === "function" ? Utils.correctObviousStudentGenders(db.students) : { corrected: [], doubtful: [] };
     notify("*", "reload");
     return db;
   }
@@ -360,8 +362,12 @@ const Storage = (() => {
       if (insertError) throw insertError;
     }
     const subjectsNormalized = normalizeSubjectDuplicates();
+    const genderReport = remoteReadOnly || typeof Utils.correctObviousStudentGenders !== "function"
+      ? { corrected: [], doubtful: [] }
+      : Utils.correctObviousStudentGenders(db.students);
+    genderCorrectionReport = genderReport;
     remoteReady = true;
-    if (passwordsRemoved || (subjectsNormalized && !remoteReadOnly)) await flushRemoteSave();
+    if (passwordsRemoved || ((subjectsNormalized || genderReport.corrected.length) && !remoteReadOnly)) await flushRemoteSave();
     return db;
   }
 
@@ -412,14 +418,22 @@ const Storage = (() => {
         db.settings = { ...DEFAULT_DB.settings, ...db.settings, bulletin: { ...DEFAULT_DB.settings.bulletin, ...(db.settings.bulletin || {}) } };
         const passwordsRemoved = stripStoredPasswords();
         const subjectsNormalized = normalizeSubjectDuplicates();
-        if ((passwordsRemoved || subjectsNormalized) && !getActiveSchool()?.demo) localStorage.setItem(dbKey(activeId), JSON.stringify(db));
+        genderCorrectionReport = typeof Utils.correctObviousStudentGenders === "function"
+          ? Utils.correctObviousStudentGenders(db.students)
+          : { corrected: [], doubtful: [] };
+        if ((passwordsRemoved || subjectsNormalized || genderCorrectionReport.corrected.length) && !getActiveSchool()?.demo) localStorage.setItem(dbKey(activeId), JSON.stringify(db));
       } catch (e) {
         console.error("Erreur de lecture de la base locale, réinitialisation.", e);
         db = JSON.parse(JSON.stringify(DEFAULT_DB));
       }
     } else {
       db = JSON.parse(JSON.stringify(DEFAULT_DB));
-      if (getActiveSchool()?.demo) seed();
+      if (getActiveSchool()?.demo) {
+        seed();
+        genderCorrectionReport = typeof Utils.correctObviousStudentGenders === "function"
+          ? Utils.correctObviousStudentGenders(db.students)
+          : { corrected: [], doubtful: [] };
+      }
     }
     notify("*", "reload");
     return db;
@@ -456,6 +470,18 @@ const Storage = (() => {
 
   function all(collection) {
     return db ? db[collection] : [];
+  }
+
+  function getGenderCorrectionReport() {
+    return JSON.parse(JSON.stringify(genderCorrectionReport));
+  }
+
+  function correctStudentGenders() {
+    genderCorrectionReport = typeof Utils.correctObviousStudentGenders === "function"
+      ? Utils.correctObviousStudentGenders(all("students"))
+      : { corrected: [], doubtful: [] };
+    if (genderCorrectionReport.corrected.length) save();
+    return getGenderCorrectionReport();
   }
 
   function get(collection, id) {
@@ -677,5 +703,5 @@ const Storage = (() => {
   if (!schools.some((s) => s.id === activeId)) activeId = null;
   load();
 
-  return { db: () => db, load, save, flushRemoteSave, all, get, subjectCoefficient, findSubjectByName, insert, update, remove, setSettings, resetAll, logAction, getAuditLogs, subscribe, listSchools, findSchoolByCode, getActiveSchool, setActiveSchool, activateDemoSchool, activateRemoteSchool, clearActiveSchool, createSchool };
+  return { db: () => db, load, save, flushRemoteSave, all, get, subjectCoefficient, findSubjectByName, insert, update, remove, setSettings, resetAll, logAction, getAuditLogs, subscribe, listSchools, findSchoolByCode, getActiveSchool, setActiveSchool, activateDemoSchool, activateRemoteSchool, clearActiveSchool, createSchool, getGenderCorrectionReport, correctStudentGenders };
 })();

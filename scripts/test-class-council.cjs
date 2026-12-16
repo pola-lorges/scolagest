@@ -17,7 +17,7 @@ const classes = [
 ];
 const values = [4.99, 7.99, 9.99, 11.99, 12, 14, 16];
 const data = {
-  settings: { schoolName: "ÉTABLISSEMENT TEST", currentYear: "2026-2027", currentTerm: "Trimestre 1", bulletin: { institution: "ÉTABLISSEMENT TEST", logo: "" } },
+  settings: { schoolName: "ÉTABLISSEMENT TEST", currentYear: "2026-2027", currentTerm: "Trimestre 1", bulletin: { institution: "ÉTABLISSEMENT TEST", address: "B.P : YDE", logo: "" } },
   classes, subjects: [{ id: "math", name: "Mathématiques", coefficient: 1 }], teachers: [{ id: "t1", firstName: "Prof", lastName: "Principal" }],
   students: [...students, { id: "g2a", classId: "g2", firstName: "Général", lastName: "Second", gender: "F" }, { id: "t1a", classId: "t1", firstName: "ESF", lastName: "Un", gender: "M" }],
   grades: values.map((value, index) => ({ id: `grade${index}`, studentId: `s${index}`, classId: "g6", subjectId: "math", term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value, max: 20 })),
@@ -99,14 +99,26 @@ async function main() {
   assert.equal(stats.extremes.all.lowest.student.id, "s0");
   assert.equal(stats.indisciplined[0].student.id, "s0");
   assert.equal(stats.indisciplined[0].attendance.exclusions, 1);
+  assert.equal(Number.isFinite(stats.classAverage), true);
+  assert.ok(Math.abs(stats.classAverage - (76.96 / 7)) < 1e-10);
+
+  const originalAverage = context.Grades.studentGeneralAverage;
+  context.Grades.studentGeneralAverage = (studentId, ...args) => studentId === "s0" ? "4,99" : originalAverage(studentId, ...args);
+  const localizedStats = B.buildCouncilStatistics(classes[0], "Trimestre 1", "Séquence 1", "sequence", "2026-2027");
+  context.Grades.studentGeneralAverage = originalAverage;
+  assert.equal(Number.isFinite(localizedStats.classAverage), true);
+  assert.ok(Math.abs(localizedStats.classAverage - (76.96 / 7)) < 1e-10);
+  assert.equal(B.buildCouncilStatistics(classes[5], "Trimestre 1", "Séquence 1", "sequence", "2026-2027").classAverage, null);
 
   const definition = B.buildCouncilPdfDefinition(classes[0], "Trimestre 1", "Séquence 1", "sequence", "2026-2027", "data:image/png;base64,AA==");
   const text = allStrings(definition.content).join(" ");
   assert.match(text, /PROCÈS VERBAL SÉQUENTIEL DU CONSEIL DE CLASSE/);
   assert.match(text, /LE PRÉFET DES ÉTUDES/);
   assert.doesNotMatch(text, /LE CENSEUR|null|undefined/);
-  for (const label of ["[0 - 5[", "[5 - 8[", "[8 - 10[", "[10 - 12[", "[12 - 14[", "[14 - 16[", "[16 - 20]"]) assert.ok(text.includes(label), label);
-  assert.equal(definition.images.establishmentLogo, "data:image/png;base64,AA==");
+  assert.match(text, /10,99 \/ 20/);
+  assert.doesNotMatch(text, /NaN\/20|NaN \/ 20|B\.P\.?\s*:\s*B\.P\.?/i);
+  assert.deepEqual(Array.from(definition.pageMargins), [26, 18, 26, 18]);
+  assert.match(text, /LES SIGNATURES LE PROFESSEUR PRINCIPAL LE PRÉFET DES ÉTUDES LE PRINCIPAL/);
 
   await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "section", target: "Général" });
   assert.equal(downloads.length, 1);

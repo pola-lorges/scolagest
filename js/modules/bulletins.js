@@ -76,6 +76,25 @@ const Bulletins = (() => {
     return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
   }
 
+  function finiteAverage(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const normalized = typeof value === "string" ? value.trim().replace(",", ".") : value;
+    const number = Number(normalized);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  function formatAverage(value, withScale = false) {
+    const number = finiteAverage(value);
+    if (number === null) return "-";
+    return number.toFixed(2).replace(".", ",") + (withScale ? " / 20" : "");
+  }
+
+  function postalAddress(value, fallback = "YDE", english = false) {
+    const raw = String(value || fallback || "").trim();
+    const cleaned = raw.replace(/^(?:B\.?\s*P\.?|P\.?\s*O\.?\s*BOX)\s*[:.-]?\s*/i, "").trim();
+    return `${english ? "P.O. BOX" : "B.P."} : ${cleaned || fallback}`;
+  }
+
   function isEnglishClass(className) {
     const words = normalizedLabel(className).split(" ");
     return words.some((word) => /^FORM[1-4]$/.test(word)) || (words.includes("FORM") && words.some((word) => ["1", "2", "3", "4"].includes(word)));
@@ -974,8 +993,8 @@ const Bulletins = (() => {
 
   function buildCouncilStatistics(classItem, term, sequence, periodType = "term", year = Storage.db().settings.currentYear) {
     const students = Storage.all("students").filter((student) => student.classId === classItem.id && (!student.status || !/inact|archiv|radi/i.test(student.status)));
-    const entries = students.map((student) => ({ student, average: periodType === "sequence" ? Grades.studentGeneralAverage(student.id, classItem.id, term, sequence) : termGeneralAverage(student.id, classItem.id, term), attendance: councilAttendanceStats(student.id, term, sequence, periodType, year) }));
-    const assessed = entries.filter((entry) => entry.average !== null && Number.isFinite(Number(entry.average)));
+    const entries = students.map((student) => ({ student, average: finiteAverage(periodType === "sequence" ? Grades.studentGeneralAverage(student.id, classItem.id, term, sequence) : termGeneralAverage(student.id, classItem.id, term)), attendance: councilAttendanceStats(student.id, term, sequence, periodType, year) }));
+    const assessed = entries.filter((entry) => entry.average !== null);
     const genderStats = (predicate) => { const all = entries.filter((entry) => predicate(entry.student.gender)); const graded = all.filter((entry) => entry.average !== null); return { enrolled: all.length, assessed: graded.length, repeaters: all.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: graded.filter((entry) => entry.average >= 10).length }; };
     const labels = ["[0 - 5[", "[5 - 8[", "[8 - 10[", "[10 - 12[", "[12 - 14[", "[14 - 16[", "[16 - 20]"];
     const bands = labels.map((label) => ({ label, male: 0, female: 0, total: 0, percentage: 0 }));
@@ -991,7 +1010,7 @@ const Bulletins = (() => {
       unjustified: total.unjustified + entry.attendance.unjustified,
       exclusions: total.exclusions + entry.attendance.exclusions,
     }), { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
-    return { enrolled: entries.length, assessed: assessed.length, male: genderStats(isCouncilMale), female: genderStats(isCouncilFemale), repeaters: entries.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: assessed.filter((entry) => entry.average >= 10).length, classAverage: assessed.length ? assessed.reduce((sum, entry) => sum + entry.avg, 0) / assessed.length : null, passRate: assessed.length ? assessed.filter((entry) => entry.average >= 10).length * 100 / assessed.length : 0, bands, distinctions, extremes: { all: extreme(), male: extreme(isCouncilMale), female: extreme(isCouncilFemale) }, attendance, indisciplined, ranking: [...assessed].sort((a, b) => b.average - a.average) };
+    return { enrolled: entries.length, assessed: assessed.length, male: genderStats(isCouncilMale), female: genderStats(isCouncilFemale), repeaters: entries.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: assessed.filter((entry) => entry.average >= 10).length, classAverage: assessed.length ? assessed.reduce((sum, entry) => sum + entry.average, 0) / assessed.length : null, passRate: assessed.length ? assessed.filter((entry) => entry.average >= 10).length * 100 / assessed.length : 0, bands, distinctions, extremes: { all: extreme(), male: extreme(isCouncilMale), female: extreme(isCouncilFemale) }, attendance, indisciplined, ranking: [...assessed].sort((a, b) => b.average - a.average) };
   }
 
   function buildCouncilPdfDefinition(classItem, term, sequence, periodType = "term", year = Storage.db().settings.currentYear, logo = "") {
@@ -1002,11 +1021,11 @@ const Bulletins = (() => {
     const periodName = periodType === "term" ? term : sequence;
     const periodTitle = periodType === "term" ? "TRIMESTRIEL" : "SÉQUENTIEL";
     const personName = (entry) => entry ? `${entry.student?.firstName || ""} ${entry.student?.lastName || ""}`.trim() || "-" : "-";
-    const averageText = (entry) => entry?.average == null ? "-" : Number(entry.average).toFixed(2).replace(".", ",");
-    const head = (text, options = {}) => ({ text, bold: true, alignment: "center", fillColor: "#d9eaf2", margin: [1, 2, 1, 2], ...options });
-    const value = (text, options = {}) => ({ text: text === null || text === undefined || text === "" ? "-" : String(text), alignment: "center", margin: [1, 1.5, 1, 1.5], ...options });
-    const sectionTitle = (text) => ({ text, bold: true, alignment: "center", margin: [0, 4, 0, 2], decoration: "underline" });
-    const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 1.5, paddingBottom: () => 1.5 };
+    const averageText = (entry) => formatAverage(entry?.average);
+    const head = (text, options = {}) => ({ text, bold: true, alignment: "center", fillColor: "#d9eaf2", margin: [1, 3, 1, 3], ...options });
+    const value = (text, options = {}) => ({ text: text === null || text === undefined || text === "" ? "-" : String(text), alignment: "center", margin: [1, 2.5, 1, 2.5], ...options });
+    const sectionTitle = (text) => ({ text, bold: true, alignment: "center", margin: [0, 8, 0, 4], decoration: "underline" });
+    const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.5, paddingBottom: () => 2.5 };
     const metadataBody = [
       [head("CLASSE"), value(classItem?.name || "-", { bold: true }), head("ANNÉE SCOLAIRE"), value(year || "-")],
       [head("SECTION"), value(`Enseignement ${profile.section}`), head("CYCLE"), value(profile.cycle)],
@@ -1019,8 +1038,8 @@ const Bulletins = (() => {
       [value("Élèves évalués", { alignment: "left", bold: true }), value(stats.male.assessed), value(stats.female.assessed), value(stats.assessed, { bold: true })],
       [value("Redoublants", { alignment: "left", bold: true }), value(stats.male.repeaters), value(stats.female.repeaters), value(stats.repeaters, { bold: true })],
       [value("Moyenne >= 10/20", { alignment: "left", bold: true }), value(stats.male.passed), value(stats.female.passed), value(stats.passed, { bold: true })],
-      [value("Moyenne de classe", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.classAverage === null ? "-" : stats.classAverage.toFixed(2).replace(".", ",") + " / 20", { bold: true })],
-      [value("Taux de réussite", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.assessed ? stats.passRate.toFixed(2).replace(".", ",") + " %" : "0 %", { bold: true })],
+      [value("Moyenne de classe", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(formatAverage(stats.classAverage, true), { bold: true })],
+      [value("Taux de réussite", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.assessed ? stats.passRate.toFixed(2).replace(".", ",") + " %" : "0,00 %", { bold: true })],
       [value("Absences : total / justifiées / non justifiées", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(`${stats.attendance.total} / ${stats.attendance.justified} / ${stats.attendance.unjustified}`, { bold: true })],
       [value("Exclusions", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.attendance.exclusions, { bold: true })],
     ];
@@ -1040,150 +1059,40 @@ const Bulletins = (() => {
       stats.indisciplined.slice(0, 3).forEach((entry, index) => disciplineRows.push([value(index + 1), value(personName(entry), { alignment: "left" }), value(entry.attendance.unjustified), value(entry.attendance.exclusions)]));
     } else disciplineRows.push([{ text: "Aucun élève signalé sur la période", colSpan: 4, alignment: "center" }, {}, {}, {}]);
     return {
-      pageSize: "A4", pageOrientation: "portrait", pageMargins: [22, 15, 22, 15],
+      pageSize: "A4", pageOrientation: "portrait", pageMargins: [26, 18, 26, 18],
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       content: [
         buildBulletinPdfHeader(settings, logo),
-        { text: `PROCÈS VERBAL ${periodTitle} DU CONSEIL DE CLASSE`, bold: true, fontSize: 12.5, alignment: "center", margin: [0, 3, 0, 5] },
-        { table: { widths: [92, "*", 82, "*"], body: metadataBody, dontBreakRows: true }, fontSize: 7.2, layout },
+        { text: `PROCÈS VERBAL ${periodTitle} DU CONSEIL DE CLASSE`, bold: true, fontSize: 13, alignment: "center", margin: [0, 5, 0, 7] },
+        { table: { widths: [92, "*", 82, "*"], body: metadataBody, dontBreakRows: true }, fontSize: 7.5, layout },
         sectionTitle("PROFIL / INDICATEURS DE LA CLASSE"),
-        { table: { widths: ["*", 72, 72, 65], body: indicatorsBody, dontBreakRows: true }, fontSize: 7.2, layout },
+        { table: { widths: ["*", 72, 72, 65], body: indicatorsBody, dontBreakRows: true }, fontSize: 7.7, layout },
         sectionTitle("RÉSULTATS SCOLAIRES"),
-        { table: { widths: ["*", 86, 86, 58, 48], body: resultBody, dontBreakRows: true }, fontSize: 6.4, layout },
+        { table: { widths: ["*", 86, 86, 58, 48], body: resultBody, dontBreakRows: true }, fontSize: 6.9, layout },
         sectionTitle("LES EXTRÊMES DE LA CLASSE / GENRE"),
-        { table: { widths: [55, "*", 48, "*", 48], body: extremeRows, dontBreakRows: true }, fontSize: 6.8, layout },
+        { table: { widths: [55, "*", 48, "*", 48], body: extremeRows, dontBreakRows: true }, fontSize: 7.1, layout },
         sectionTitle("LES PLUS INDISCIPLINÉS DE LA CLASSE"),
-        { table: { widths: [36, "*", 105, 62], body: disciplineRows, dontBreakRows: true }, fontSize: 6.8, layout },
-        { text: "LES SIGNATURES", bold: true, alignment: "center", margin: [0, 7, 0, 3] },
+        { table: { widths: [36, "*", 105, 62], body: disciplineRows, dontBreakRows: true }, fontSize: 7.1, layout },
+        { text: "LES SIGNATURES", bold: true, alignment: "center", margin: [0, 12, 0, 7] },
         { columns: [
           { text: "LE PROFESSEUR PRINCIPAL", width: "*", alignment: "center", bold: true },
           { text: "LE PRÉFET DES ÉTUDES", width: "*", alignment: "center", bold: true },
           { text: "LE PRINCIPAL", width: "*", alignment: "center", bold: true },
-        ], fontSize: 7.5 },
-        { columns: [{ text: "\n", width: "*" }, { text: "\n", width: "*" }, { text: "\n", width: "*" }] },
+        ], fontSize: 7.8 },
+        { columns: [{ text: "\n\n\n", width: "*" }, { text: "\n\n\n", width: "*" }, { text: "\n\n\n", width: "*" }], margin: [0, 4, 0, 0] },
       ],
       styles: { emptyCell: { text: "", fillColor: "white", color: "black" } },
-      defaultStyle: { font: "Roboto", fontSize: 7.2, color: "#000000" },
+      defaultStyle: { font: "Roboto", fontSize: 7.5, color: "#000000" },
     };
-  }
-
-  function classifyCouncilClass(classItem) {
-    const label = normalizedLabel(`${classItem?.name || ""} ${classItem?.level || ""}`);
-    const technical = /\b(ESF|ESCOM|IH|COME|ELEC|ELECTRICITE)\b/.test(label);
-    const section = technical ? "Technique" : "Général";
-    const explicitTechnicalCycle = /\b\d+(?:ERE|EME)?\s+ANNEE\b/.test(label);
-    const generalSecondCycle = /\b(2NDE|SECONDE|PREMIERE|TERMINALE|TLE)\b|\b1ER[E]?\b/.test(label);
-    const cycle = technical ? (explicitTechnicalCycle ? "1er cycle" : "2nd cycle") : (generalSecondCycle ? "2nd cycle" : "1er cycle");
-    const level = classItem?.level || (classItem?.name || "").split(/\s+/).slice(0, 2).join(" ") || "-";
-    const specialty = /\bESF\b/.test(label) ? "ESF"
-      : /\bESCOM\b/.test(label) ? "ESCOM"
-        : /\bIH\b/.test(label) || /\bCOME\b/.test(label) ? "IH (COME)"
-          : /\b(ELEC|ELECTRICITE)\b/.test(label) ? "ÉLECTRICITÉ"
-            : "Enseignement général";
-    return { section, cycle, level, specialty };
-  }
-
-  function compareCouncilClasses(left, right) {
-    const a = classifyCouncilClass(left);
-    const b = classifyCouncilClass(right);
-    const sectionOrder = a.section === b.section ? 0 : a.section === "Général" ? -1 : 1;
-    const cycleOrder = a.cycle === b.cycle ? 0 : a.cycle === "1er cycle" ? -1 : 1;
-    const levelOrder = (item) => {
-      const n = normalizedLabel(item.name || item.level || "");
-      if (/\b6/.test(n)) return 6;
-      if (/\b5/.test(n)) return 5;
-      if (/\b4/.test(n)) return 4;
-      if (/\b3/.test(n)) return 3;
-      if (/\b2NDE|SECONDE|\b2\b/.test(n)) return 2;
-      if (/PREMIERE|\b1ER|\b1ERE|\b1\b/.test(n)) return 1;
-      if (/TERMINALE|TLE/.test(n)) return 0;
-      return 99;
-    };
-    if (!sectionOrder && !cycleOrder && a.section === "Technique") {
-      const technicalLevel = (item) => Number(normalizedLabel(item.name || item.level || "").match(/^\d+/)?.[0] || 99);
-      const byTechnicalLevel = technicalLevel(left) - technicalLevel(right);
-      if (byTechnicalLevel) return byTechnicalLevel;
-    }
-    return sectionOrder || cycleOrder || levelOrder(right) - levelOrder(left) || String(left.name || "").localeCompare(String(right.name || ""), "fr");
-  }
-
-  function filterCouncilClasses(classes, options = {}) {
-    const scope = options.scope || "all";
-    const target = String(options.target || "");
-    return classes.filter((classItem) => {
-      if (options.year && String(classItem.year || "") !== String(options.year)) return false;
-      const profile = classifyCouncilClass(classItem);
-      if (scope === "section") return target ? profile.section === target : true;
-      if (scope === "cycle") return target ? `${profile.section}|${profile.cycle}` === target : true;
-      if (scope === "specialty") return profile.section === "Technique" && profile.specialty === target;
-      if (scope === "class") return String(classItem.id) === target;
-      return true;
-    }).sort(compareCouncilClasses);
-  }
-
-  function averageBandIndex(value) {
-    const average = Number(value);
-    if (!Number.isFinite(average)) return -1;
-    if (average < 5) return 0;
-    if (average < 8) return 1;
-    if (average < 10) return 2;
-    if (average < 12) return 3;
-    if (average < 14) return 4;
-    if (average < 16) return 5;
-    if (average <= 20) return 6;
-    return -1;
-  }
-
-  function councilDistinctionBand(value) {
-    const average = Number(value);
-    if (average >= 16) return "congratulations";
-    if (average >= 14) return "encouragement";
-    if (average >= 12) return "honour";
-    return null;
-  }
-
-  function isCouncilMale(gender) {
-    return ["m", "male", "masculin", "homme", "garcon", "garçon"].includes(normalizedLabel(gender).toLowerCase());
-  }
-
-  function isCouncilFemale(gender) {
-    return ["f", "female", "feminin", "féminin", "femme", "fille"].includes(normalizedLabel(gender).toLowerCase());
-  }
-
-  function isRepeatingCouncilStudent(student) {
-    return Boolean(student?.repeating || student?.isRepeating || student?.redoublant || /redoubl|repeat/i.test(String(student?.status || "")));
-  }
-
-  function councilRecordMatchesPeriod(record, term, sequence, periodType, year) {
-    const date = String(record?.date || "");
-    if (year && date) {
-      const [startYear, endYear] = String(year).split("-").map(Number);
-      const recordYear = Number(date.slice(0, 4));
-      if (Number.isFinite(startYear) && Number.isFinite(endYear) && (recordYear < startYear || recordYear > endYear)) return false;
-    }
-    if (record?.term && String(record.term) !== String(term)) return false;
-    return periodType !== "sequence" || !record?.sequence || String(record.sequence) === String(sequence);
-  }
-
-  function councilAttendanceStats(studentId, term, sequence, periodType, year) {
-    const records = Storage.all("attendance").filter((record) => record.type === "student" && String(record.personId) === String(studentId) && councilRecordMatchesPeriod(record, term, sequence, periodType, year));
-    return records.reduce((stats, record) => {
-      const status = normalizedLabel(record.status);
-      if (status.includes("EXCLUSION")) stats.exclusions++;
-      if (status.includes("ABSENT") && record.justified) stats.justified++;
-      if (status.includes("ABSENT") && !record.justified) stats.unjustified++;
-      if (status.includes("ABSENT")) stats.total++;
-      return stats;
-    }, { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
   }
 
   function buildBulletinPdfHeader(settings, logo = "") {
     const bulletinSettings = settings.bulletin || {};
     const institution = institutionNames(bulletinSettings, settings);
     return { table: { widths: ["*", 72, "*"], body: [[
-      { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 6 }, { text: "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 6 }, { text: "DÉLÉGATION RÉGIONALE DU CENTRE", fontSize: 6 }, { text: "DÉLÉGATION DÉPARTEMENTALE DU MFOUNDI", fontSize: 6 }, { text: institution.french, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tel. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+      { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 6 }, { text: "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 6 }, { text: "DÉLÉGATION RÉGIONALE DU CENTRE", fontSize: 6 }, { text: "DÉLÉGATION DÉPARTEMENTALE DU MFOUNDI", fontSize: 6 }, { text: institution.french, bold: true, fontSize: 8 }, { text: postalAddress(bulletinSettings.address, "YDE", false) + " - Tél. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
       logo ? { image: "establishmentLogo", fit: [62, 62], alignment: "center" } : { text: "", style: "emptyCell" },
-      { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 6 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 6 }, { text: "REGIONAL DELEGATION OF THE CENTRE", fontSize: 6 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 6 }, { text: institution.english, bold: true, fontSize: 8 }, { text: "P.O. BOX: " + (bulletinSettings.address || "YDE") + " - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+      { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 6 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 6 }, { text: "REGIONAL DELEGATION OF THE CENTRE", fontSize: 6 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 6 }, { text: institution.english, bold: true, fontSize: 8 }, { text: postalAddress(bulletinSettings.address, "YDE", true) + " - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
     ]] }, layout: "noBorders", margin: [0, 0, 0, 2] };
   }
 
@@ -1285,6 +1194,109 @@ const Bulletins = (() => {
       console.error("Erreur de génération des procès-verbaux", error);
       Utils.toast(`Échec du téléchargement PDF : ${error.message || error}`, "error");
     }
+  }
+
+  function classifyCouncilClass(classItem) {
+    const label = normalizedLabel(`${classItem?.name || ""} ${classItem?.level || ""}`);
+    const technical = /\b(ESF|ESCOM|IH|COME|ELEC|ELECTRICITE)\b/.test(label);
+    const section = technical ? "Technique" : "Général";
+    const secondCycle = technical ? !/\b\d+(?:ERE|EME)?\s+ANNEE\b/.test(label) : /\b(2NDE|SECONDE|PREMIERE|TERMINALE|TLE)\b|\b1ER[E]?\b/.test(label);
+    const specialty = /\bESF\b/.test(label) ? "ESF" : /\bESCOM\b/.test(label) ? "ESCOM" : /\bIH\b|\bCOME\b/.test(label) ? "IH (COME)" : /\b(ELEC|ELECTRICITE)\b/.test(label) ? "ÉLECTRICITÉ" : "Enseignement général";
+    return { section, cycle: secondCycle ? "2nd cycle" : "1er cycle", level: classItem?.level || (classItem?.name || "").split(/\s+/).slice(0, 2).join(" ") || "-", specialty };
+  }
+
+  function compareCouncilClasses(left, right) {
+    const a = classifyCouncilClass(left);
+    const b = classifyCouncilClass(right);
+    const sectionOrder = a.section === b.section ? 0 : a.section === "Général" ? -1 : 1;
+    const cycleOrder = a.cycle === b.cycle ? 0 : a.cycle === "1er cycle" ? -1 : 1;
+    const levelOrder = (item) => {
+      const n = normalizedLabel(item.name || item.level || "");
+      if (/\b6/.test(n)) return 6;
+      if (/\b5/.test(n)) return 5;
+      if (/\b4/.test(n)) return 4;
+      if (/\b3/.test(n)) return 3;
+      if (/\b2NDE|SECONDE|\b2\b/.test(n)) return 2;
+      if (/PREMIERE|\b1ER|\b1ERE|\b1\b/.test(n)) return 1;
+      if (/TERMINALE|TLE/.test(n)) return 0;
+      return 99;
+    };
+    if (!sectionOrder && !cycleOrder && a.section === "Technique") {
+      const technicalLevel = (item) => Number(normalizedLabel(item.name || item.level || "").match(/^\d+/)?.[0] || 99);
+      const byTechnicalLevel = technicalLevel(left) - technicalLevel(right);
+      if (byTechnicalLevel) return byTechnicalLevel;
+    }
+    return sectionOrder || cycleOrder || levelOrder(right) - levelOrder(left) || String(left.name || "").localeCompare(String(right.name || ""), "fr");
+  }
+
+  function filterCouncilClasses(classes, options = {}) {
+    const scope = options.scope || "all";
+    const target = String(options.target || "");
+    return classes.filter((classItem) => {
+      if (options.year && String(classItem.year || "") !== String(options.year)) return false;
+      const profile = classifyCouncilClass(classItem);
+      if (scope === "section") return target ? profile.section === target : true;
+      if (scope === "cycle") return target ? `${profile.section}|${profile.cycle}` === target : true;
+      if (scope === "specialty") return profile.section === "Technique" && profile.specialty === target;
+      if (scope === "class") return String(classItem.id) === target;
+      return true;
+    }).sort(compareCouncilClasses);
+  }
+
+  function averageBandIndex(value) {
+    const average = finiteAverage(value);
+    if (average === null) return -1;
+    if (average < 5) return 0;
+    if (average < 8) return 1;
+    if (average < 10) return 2;
+    if (average < 12) return 3;
+    if (average < 14) return 4;
+    if (average < 16) return 5;
+    return average <= 20 ? 6 : -1;
+  }
+
+  function councilDistinctionBand(value) {
+    const average = finiteAverage(value);
+    if (average === null) return null;
+    if (average >= 16) return "congratulations";
+    if (average >= 14) return "encouragement";
+    if (average >= 12) return "honour";
+    return null;
+  }
+
+  function isCouncilMale(gender) {
+    return ["m", "male", "masculin", "homme", "garcon"].includes(normalizedLabel(gender).toLowerCase());
+  }
+
+  function isCouncilFemale(gender) {
+    return ["f", "female", "feminin", "femme", "fille"].includes(normalizedLabel(gender).toLowerCase());
+  }
+
+  function isRepeatingCouncilStudent(student) {
+    return Boolean(student?.repeating || student?.isRepeating || student?.redoublant || /redoubl|repeat/i.test(String(student?.status || "")));
+  }
+
+  function councilRecordMatchesPeriod(record, term, sequence, periodType, year) {
+    const date = String(record?.date || "");
+    if (year && date) {
+      const [startYear, endYear] = String(year).split("-").map(Number);
+      const recordYear = Number(date.slice(0, 4));
+      if (Number.isFinite(startYear) && Number.isFinite(endYear) && (recordYear < startYear || recordYear > endYear)) return false;
+    }
+    if (record?.term && String(record.term) !== String(term)) return false;
+    return periodType !== "sequence" || !record?.sequence || String(record.sequence) === String(sequence);
+  }
+
+  function councilAttendanceStats(studentId, term, sequence, periodType, year) {
+    const records = Storage.all("attendance").filter((record) => record.type === "student" && String(record.personId) === String(studentId) && councilRecordMatchesPeriod(record, term, sequence, periodType, year));
+    return records.reduce((stats, record) => {
+      const status = normalizedLabel(record.status);
+      if (status.includes("EXCLUSION")) stats.exclusions++;
+      if (status.includes("ABSENT") && record.justified) stats.justified++;
+      if (status.includes("ABSENT") && !record.justified) stats.unjustified++;
+      if (status.includes("ABSENT")) stats.total++;
+      return stats;
+    }, { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
   }
 
   return { render, loadLogoDataUrl, classifyCouncilClass, compareCouncilClasses, filterCouncilClasses, averageBandIndex, councilDistinctionBand, buildCouncilStatistics, buildCouncilPdfDefinition, downloadCouncilPdf };

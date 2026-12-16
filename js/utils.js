@@ -120,6 +120,86 @@ const Utils = (() => {
     return compareFrenchNames(`${first?.firstName || ""} ${first?.lastName || ""}`, `${second?.firstName || ""} ${second?.lastName || ""}`);
   }
 
+  const FEMALE_GIVEN_NAMES = new Set([
+    "ADELE", "ALICE", "AMINA", "ANASTASIE", "ANGELE", "ANNE", "ANNE MARIE", "AURELIE", "AYA", "BELINDA",
+    "BRIGITTE", "CAROLE", "CAROLINE", "CHANTAL", "CHLOE", "CHRISTELLE", "CHRISTIANE", "CLAIRE", "CLARISSE",
+    "DANIELLE", "DELPHINE", "DIVINE", "DORELLA", "DORELLE", "ELOISE", "ELISE", "EMMA", "EMMANUELLE", "ESTELLE",
+    "EUNICE", "FATIMA", "FATOU", "FRANCINE", "GAELLE", "GLADYS", "GRACE", "HELENE", "INES", "JEANNE", "JOSEPHINE",
+    "JULIA", "JULIETTE", "KARRELLE", "KEVINE", "LEA", "LILA", "LOUISE", "LYDIA", "MANON", "MARCELLE", "MARCELINE",
+    "MARIE", "MAYA", "MELANIE", "NADIA", "NATHALIE", "NOELLE", "PATRICIA", "RACHEL", "ROSE", "RUTH", "SANDRINE",
+    "SARAH", "SOLANGE", "SOPHIE", "SYLVIE", "VANESSA", "VERONIQUE", "VIRGINIE", "YVONNE",
+  ]);
+  const MALE_GIVEN_NAMES = new Set([
+    "ADAM", "ADRIEN", "ALAIN", "ANDRE", "ARTHUR", "BENOIT", "BERNARD", "BRUNO", "CEDRIC", "CHRISTIAN", "DANIEL",
+    "DAVID", "EMMANUEL", "ENZO", "ERIC", "ERNEST", "FELIX", "FRANCOIS", "GABIN", "GEORGES", "HENRI",
+    "HUGO", "JEAN", "JOSEPH", "JULIEN", "KEVIN", "LEO", "LOUIS", "LUCAS", "MALIK", "MARC", "MATHIS", "MICHEL", "MOISE", "NATHAN", "NICOLAS", "NOAH", "NOEL", "OLIVIER", "PASCAL", "PATRICK", "PAUL", "PHILIPPE",
+    "PIERRE", "SAMUEL", "SAMI", "SIMON", "THOMAS", "YANNICK", "YOUSSEF",
+  ]);
+  const AMBIGUOUS_GIVEN_NAMES = new Set(["CAMILLE", "DOMINIQUE", "MARCEL"]);
+
+  function nameTokens(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase().replace(/[^A-Z]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  }
+
+  function normalizedStoredGender(value) {
+    const normalized = nameTokens(value).join(" ");
+    if (["M", "MALE", "MASCULIN", "HOMME", "GARCON"].includes(normalized)) return "M";
+    if (["F", "FEMALE", "FEMININ", "FEMME", "FILLE"].includes(normalized)) return "F";
+    return null;
+  }
+
+  function inferGenderFromPersonNames(firstName = "", lastName = "") {
+    const firstTokens = nameTokens(firstName);
+    const lastTokens = nameTokens(lastName);
+    const inspect = (tokens) => ({
+      female: tokens.some((token) => FEMALE_GIVEN_NAMES.has(token)),
+      male: tokens.some((token) => MALE_GIVEN_NAMES.has(token)),
+      ambiguous: tokens.find((token) => AMBIGUOUS_GIVEN_NAMES.has(token)) || null,
+    });
+    const fromFirst = inspect(firstTokens);
+    const fromLast = inspect(lastTokens);
+    if (fromFirst.female && fromFirst.male) return { gender: null, confidence: "ambiguous", reason: "Prénoms masculins et féminins simultanés" };
+    if (fromFirst.female) return { gender: "F", confidence: "high", reason: "Prénom manifestement féminin" };
+    if (fromFirst.male) return { gender: "M", confidence: "high", reason: "Prénom manifestement masculin" };
+    if (fromFirst.ambiguous) return { gender: null, confidence: "ambiguous", reason: `Prénom ambigu : ${fromFirst.ambiguous}` };
+    if (fromLast.female && fromLast.male) return { gender: null, confidence: "ambiguous", reason: "Prénoms masculins et féminins simultanés" };
+    if (fromLast.female) return { gender: "F", confidence: "high", reason: "Prénom manifestement féminin" };
+    if (fromLast.male) return { gender: "M", confidence: "high", reason: "Prénom manifestement masculin" };
+    if (fromLast.ambiguous) return { gender: null, confidence: "ambiguous", reason: `Prénom ambigu : ${fromLast.ambiguous}` };
+    return { gender: null, confidence: "unknown", reason: "Aucun prénom manifestement genré" };
+  }
+
+  function auditStudentGender(student) {
+    const inferred = inferGenderFromPersonNames(student?.firstName, student?.lastName);
+    const previousGender = normalizedStoredGender(student?.gender);
+    return {
+      id: student?.id || null,
+      matricule: student?.matricule || "",
+      name: `${student?.firstName || ""} ${student?.lastName || ""}`.trim(),
+      previousGender: student?.gender || "",
+      suggestedGender: inferred.gender,
+      shouldCorrect: Boolean(previousGender && inferred.gender && previousGender !== inferred.gender),
+      status: inferred.confidence,
+      reason: inferred.reason,
+    };
+  }
+
+  function correctObviousStudentGenders(students) {
+    const corrected = [];
+    const doubtful = [];
+    (Array.isArray(students) ? students : []).forEach((student) => {
+      const report = auditStudentGender(student);
+      if (report.shouldCorrect) {
+        student.gender = report.suggestedGender;
+        corrected.push({ ...report, newGender: report.suggestedGender });
+      } else if (report.status === "ambiguous") {
+        doubtful.push(report);
+      }
+    });
+    return { corrected, doubtful };
+  }
+
   // ---------- Toast ----------
   function toast(message, type = "info") {
     const root = document.getElementById("toastRoot");
@@ -384,5 +464,6 @@ const Utils = (() => {
     uid, rand, pad, today, formatDate, formatMoney, escapeHtml, safeImageSrc, compareFrenchNames, comparePeople, validateRequired,
     toast, openModal, closeModal, confirmDialog, beginLoading, endLoading, withLoading, withButtonLoading,
     toCSV, downloadFile, parseCSV, readFileAsText, readFileAsDataURL, readImageAsDataURL, printElement, downloadPdfMake,
+    inferGenderFromPersonNames, auditStudentGender, correctObviousStudentGenders,
   };
 })();

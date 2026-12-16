@@ -13,6 +13,11 @@ const Students = (() => {
     return `ELV-${yr}-${Utils.pad(count, 3)}`;
   }
 
+  function reconciledStudentGender(student) {
+    const audit = Utils.auditStudentGender(student);
+    return audit.shouldCorrect ? audit.suggestedGender : student.gender;
+  }
+
   function render(container) {
     const scoped = Auth.scopedStudentIds();
     const scopedClassIds = scoped ? new Set(Storage.all("students").filter((student) => scoped.includes(student.id)).map((student) => student.classId)) : null;
@@ -454,6 +459,7 @@ const Students = (() => {
               address: overlay.querySelector("#fParentAddress").value.trim(),
             },
           };
+          data.gender = reconciledStudentGender(data);
 
           if (editing) {
             const history = s.classHistory || [];
@@ -509,27 +515,29 @@ const Students = (() => {
       if (Storage.all("students").find((s) => s.matricule === matricule)) return;
       const className = row[idx("Classe")] || "";
       const cls = classes.find((c) => c.name === className);
-      Storage.insert("students", {
-        matricule,
-        firstName: row[idx("Prenom")] || "",
-        lastName: row[idx("Nom")] || "",
-        photo: "",
-        gender: row[idx("Genre")] || "M",
-        dob: row[idx("DateNaissance")] || "",
-        pob: row[idx("LieuNaissance")] || "",
-        address: row[idx("Adresse")] || "",
-        classId: cls?.id || "",
-        year: row[idx("Annee")] || Storage.db().settings.currentYear,
-        status: row[idx("Statut")] || "actif",
-        parent: {
+      const importedStudent = {
+         matricule,
+         firstName: row[idx("Prenom")] || "",
+         lastName: row[idx("Nom")] || "",
+         photo: "",
+         gender: row[idx("Genre")] || "M",
+         dob: row[idx("DateNaissance")] || "",
+         pob: row[idx("LieuNaissance")] || "",
+         address: row[idx("Adresse")] || "",
+         classId: cls?.id || "",
+         year: row[idx("Annee")] || Storage.db().settings.currentYear,
+         status: row[idx("Statut")] || "actif",
+         parent: {
           name: row[idx("ParentNom")] || "",
           phone: row[idx("ParentTelephone")] || "",
           email: row[idx("ParentEmail")] || "",
           address: "",
         },
         classHistory: cls ? [{ year: Storage.db().settings.currentYear, classId: cls.id, className: cls.name }] : [],
-      });
-      count++;
+      };
+      importedStudent.gender = reconciledStudentGender(importedStudent);
+      Storage.insert("students", importedStudent);
+       count++;
     });
     Utils.toast(`${count} élève(s) importé(s)`, "success");
     renderTable();
