@@ -202,7 +202,7 @@ const Bulletins = (() => {
     }
     if (technical?.type === "electricity") {
       return [
-        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "EXPRESSION ECRITE", "ETUDE DE TEXTE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
+        "ANGLAIS", "ENGLISH", "CORRECTION ORTHOGRAPHIQUE", "CORECTION ORTHOGRAPHIQUE", "ETUDE DE TEXTE", "EXPRESSION ECRITE", "EXPRESSION ORALE", "ECM", "EDUCATION CIVIQUE ET MORALE",
         "MATHEMATIQUES", "MATHEMATIQUE", "MATHEMATICS", "MATH", "INFORMATIQUE", "ICT", "COMPUTER SCIENCE",
         "EPS", "TRAVAIL MANUEL", "CIRCUIT ELECTRIQUE", "CIRCUITS ELECTRIQUES", "DESSIN TECHNIQUE", "ESSAIE ET MESURE", "ESSAI ET MESURE", "HYGIENE", "IERC", "MACHINE", "MEFOR", "PCT", "SCHEMA", "TECHNOLOGIE",
       ];
@@ -254,6 +254,10 @@ const Bulletins = (() => {
   function compareBulletinSubjects(left, right, className) {
     const leftName = normalizedLabel(left.subj?.name || left.subject?.name);
     const rightName = normalizedLabel(right.subj?.name || right.subject?.name);
+    if (technicalProfile(className)?.type === "electricity") {
+      if (leftName === "EXPRESSION ECRITE" && rightName === "ETUDE DE TEXTE") return -1;
+      if (leftName === "ETUDE DE TEXTE" && rightName === "EXPRESSION ECRITE") return 1;
+    }
     const subjectOrder = subjectOrderForClass(className);
     const leftOrder = subjectOrder.indexOf(leftName);
     const rightOrder = subjectOrder.indexOf(rightName);
@@ -314,12 +318,14 @@ const Bulletins = (() => {
     const classes = Storage.all("classes").filter((c) => {
       if (!scoped) return true;
       return Storage.all("students").some((s) => scoped.includes(s.id) && s.classId === c.id);
-    }).sort((a, b) => Utils.compareFrenchNames(a.name, b.name));
+    }).sort(compareCouncilClasses);
+    const councilClasses = classes.filter((classItem) => Storage.all("students").some((student) => student.classId === classItem.id && (!scoped || scoped.includes(student.id))));
+    const councilYears = [...new Set([Storage.db().settings.currentYear, ...councilClasses.map((classItem) => classItem.year).filter(Boolean)])];
     container.innerHTML = `
       <div class="panel">
         <div class="toolbar">
           <select id="bClass" ${scoped && classes.length <= 1 ? "disabled" : ""}>${classes.map((c) => `<option value="${c.id}">${Utils.escapeHtml(c.name)}</option>`).join("") || "<option>Aucune classe</option>"}</select>
-          <select id="bTerm">${Grades.TERMS.map((t) => `<option value="${t}">${t}</option>`).join("")}</select>
+          <select id="bTerm">${Grades.TERMS.map((t) => `<option value="${t}" ${t === Storage.db().settings.currentTerm ? "selected" : ""}>${t}</option>`).join("")}</select>
           <select id="bSequence" aria-label="Séquence"></select>
           <select id="bStudent" ${scoped && scoped.length <= 1 ? "disabled" : ""}></select>
           <span class="spacer"></span>
@@ -330,6 +336,14 @@ const Bulletins = (() => {
           <button class="btn btn-secondary" id="btnHonorRoll">🏅 Tableau d'honneur</button>
           <button class="btn" id="btnGenerate">👁️ Aperçu du bulletin</button>
         </div>
+        ${!scoped ? `
+        <div class="toolbar" style="padding-top:12px;border-top:1px solid var(--border);align-items:end;">
+          <div class="field"><label>Conseil : année scolaire</label><select id="bCouncilYear">${councilYears.map((year) => `<option value="${Utils.escapeHtml(year || "")}" ${year === Storage.db().settings.currentYear ? "selected" : ""}>${Utils.escapeHtml(year || "-")}</option>`).join("") || "<option>-</option>"}</select></div>
+          <div class="field"><label>Période du PV</label><select id="bCouncilPeriodType"><option value="sequence">Séquence sélectionnée</option><option value="term">Trimestre sélectionné</option></select></div>
+          <div class="field"><label>Portée d'impression</label><select id="bCouncilScope"><option value="all">Tout l'établissement</option><option value="section">Par section d'enseignement</option><option value="cycle">Par cycle</option><option value="specialty">Par filière / spécialité</option><option value="class">Par classe unique</option></select></div>
+          <div class="field" id="bCouncilTargetWrap"><label id="bCouncilTargetLabel">Choix</label><select id="bCouncilTarget"></select></div>
+          <button class="btn" id="btnCouncilPdf" ${councilClasses.length ? "" : "disabled"}>📄 Générer Conseil de Classe (PDF)</button>
+        </div>` : ""}
         <div id="bulletinArea"></div>
       </div>
     `;
@@ -337,6 +351,9 @@ const Bulletins = (() => {
     const termSel = container.querySelector("#bTerm");
     const sequenceSel = container.querySelector("#bSequence");
     const studentSel = container.querySelector("#bStudent");
+    const councilScope = container.querySelector("#bCouncilScope");
+    const councilTarget = container.querySelector("#bCouncilTarget");
+    const councilTargetWrap = container.querySelector("#bCouncilTargetWrap");
 
     function refreshSequences() {
       sequenceSel.innerHTML = Grades.sequencesForTerm(termSel.value).map((sequence) => `<option value="${sequence}">${sequence}</option>`).join("");
@@ -346,19 +363,59 @@ const Bulletins = (() => {
       const students = Storage.all("students").filter((s) => s.classId === classSel.value && (!scoped || scoped.includes(s.id))).sort(Utils.comparePeople);
       studentSel.innerHTML = students.map((s) => `<option value="${s.id}">${Utils.escapeHtml(s.firstName + " " + s.lastName)}</option>`).join("") || "<option>Aucun élève</option>";
     }
+
+    function refreshCouncilTargets() {
+      if (!councilScope || !councilTarget) return;
+      const scope = councilScope.value || "all";
+      const year = container.querySelector("#bCouncilYear")?.value;
+      const eligible = filterCouncilClasses(councilClasses, { year, scope: "all" });
+      let options = [];
+      let label = "Choix";
+      if (scope === "section") {
+        label = "Section";
+        options = [...new Set(eligible.map((item) => classifyCouncilClass(item).section))].map((value) => ({ value, label: `Enseignement ${value}` }));
+      } else if (scope === "cycle") {
+        label = "Cycle";
+        options = [...new Set(eligible.map((item) => { const profile = classifyCouncilClass(item); return `${profile.section}|${profile.cycle}`; }))].map((value) => {
+          const [section, cycle] = value.split("|"); return { value, label: `${cycle} — Enseignement ${section}` };
+        });
+      } else if (scope === "specialty") {
+        label = "Filière / spécialité";
+        options = [...new Set(eligible.filter((item) => classifyCouncilClass(item).section === "Technique").map((item) => classifyCouncilClass(item).specialty))].map((value) => ({ value, label: value }));
+      } else if (scope === "class") {
+        label = "Classe";
+        options = eligible.map((item) => ({ value: item.id, label: item.name }));
+      }
+      councilTarget.innerHTML = options.map((option) => `<option value="${Utils.escapeHtml(option.value)}">${Utils.escapeHtml(option.label)}</option>`).join("") || "<option value=\"\">Aucun choix disponible</option>";
+      councilTarget.disabled = options.length === 0;
+      if (councilTargetWrap?.style) councilTargetWrap.style.display = scope === "all" ? "none" : "";
+      const targetLabel = container.querySelector("#bCouncilTargetLabel");
+      if (targetLabel) targetLabel.textContent = label;
+    }
     refreshSequences();
     refreshStudents();
+    refreshCouncilTargets();
     classSel.addEventListener("change", refreshStudents);
     termSel.addEventListener("change", refreshSequences);
-    container.querySelector("#btnGenerate").addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Préparation de l’aperçu…", async () => {
+    councilScope?.addEventListener("change", refreshCouncilTargets);
+    container.querySelector("#bCouncilYear")?.addEventListener("change", refreshCouncilTargets);
+    container.querySelector("#btnCouncilPdf")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du procès-verbal…", async () => {
+      await downloadCouncilPdf({
+        year: container.querySelector("#bCouncilYear")?.value || Storage.db().settings.currentYear,
+        term: termSel.value, sequence: sequenceSel.value,
+        periodType: container.querySelector("#bCouncilPeriodType")?.value || "sequence",
+        scope: councilScope?.value || "all", target: councilTarget?.value || "",
+      });
+    }));
+    container.querySelector("#btnGenerate")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Préparation de l’aperçu…", async () => {
       if (!studentSel.value) return Utils.toast("Aucun élève sélectionné", "error");
       renderBulletin(studentSel.value, classSel.value, termSel.value, sequenceSel.value);
     }));
-    container.querySelector("#btnDownloadSequence").addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du PDF…", async () => {
+    container.querySelector("#btnDownloadSequence")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du PDF…", async () => {
       if (!studentSel.value) return Utils.toast("Aucun élève sélectionné", "error");
       await downloadBulletinPdf(studentSel.value, classSel.value, termSel.value, sequenceSel.value, "sequence");
     }));
-    container.querySelector("#btnDownloadTerm").addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du PDF…", async () => {
+    container.querySelector("#btnDownloadTerm")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du PDF…", async () => {
       if (!studentSel.value) return Utils.toast("Aucun élève sélectionné", "error");
       await downloadBulletinPdf(studentSel.value, classSel.value, termSel.value, sequenceSel.value, "term");
     }));
@@ -368,7 +425,7 @@ const Bulletins = (() => {
     container.querySelector("#btnDownloadTermAll")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération des bulletins…", async () => {
       await downloadClassBulletins(classSel.value, termSel.value, sequenceSel.value, "term");
     }));
-    container.querySelector("#btnHonorRoll").addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du tableau d’honneur…", async () => {
+    container.querySelector("#btnHonorRoll")?.addEventListener("click", (event) => Utils.withButtonLoading(event.currentTarget, "Génération du tableau d’honneur…", async () => {
       if (!studentSel.value) return Utils.toast("Aucun élève sélectionné", "error");
       await downloadHonorRoll(studentSel.value, classSel.value, termSel.value);
     }));
@@ -544,9 +601,9 @@ const Bulletins = (() => {
           ${Object.entries(rowsByGroup).map(([group, groupRows]) => {
             if (!groupRows.length) return "";
             const assessedGroupRows = groupRows.filter((row) => row.avg !== null);
-            const totalCoefficient = assessedGroupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
+            const totalCoef = assessedGroupRows.reduce((sum, row) => sum + Number(row.coefficient || 0), 0);
             const totalPoints = assessedGroupRows.reduce((sum, row) => sum + row.avg * row.coefficient, 0);
-            const groupAverage = totalCoefficient ? totalPoints / totalCoefficient : null;
+            const groupAverage = totalCoef ? totalPoints / totalCoef : null;
             return `<tbody>${groupRows
               .map(
                 (r) => `<tr>
@@ -560,10 +617,12 @@ const Bulletins = (() => {
                 </tr>`
               )
               .join("")}
-            <tr class="bulletin-group-total"><td colspan="4"><strong>${groupLabels[group]}</strong></td><td><strong>${totalCoefficient.toFixed(1)}</strong></td><td></td><td><strong>${text.groupAverage} ${groupAverage !== null ? groupAverage.toFixed(2) + " / 20" : "-"}</strong></td></tr></tbody>`;
+            <tr class="bulletin-group-total"><td colspan="4"><strong>${groupLabels[group]}</strong></td><td><strong>${totalCoef.toFixed(1)}</strong></td><td></td><td><strong>${text.groupAverage} ${groupAverage !== null ? groupAverage.toFixed(2) + " / 20" : "-"}</strong></td></tr></tbody>`;
           }).join("")}
         </table></div>
         <div style="margin-top:6px;overflow-x:auto;"><div style="min-width:680px;">${summaryHtml}</div></div>
+        ${scoped ? "" : `<div style="font-size:8px;margin-top:8px;text-align:center;">${text.reportNotice} | ${new Date().toLocaleString(english ? "en-GB" : "fr-FR")}</div>`}
+        <div style="font-size:8px;margin-top:8px;text-align:center;">${text.legend}</div>
       </div>
     `;
   }
@@ -707,7 +766,7 @@ const Bulletins = (() => {
       { text: english ? "MINISTRY OF SECONDARY EDUCATION" : (bulletinSettings.ministry || "MINISTÈRE DES ENSEIGNEMENTS SECONDAIRES"), fontSize: 8, margin: [0, 8, 0, 0] },
       { text: english ? "REGIONAL DELEGATION OF THE CENTRE" : "DÉLÉGATION RÉGIONALE DU CENTRE", fontSize: 8, margin: [0, 4, 0, 0] },
       { text: english ? "DIVISIONAL DELEGATION OF MFOUNDI" : "DÉLÉGATION DÉPARTEMENTALE DU MFOUNDI", fontSize: 8, margin: [0, 4, 0, 0] },
-      { text: english ? institution.english : institution.french, bold: true, fontSize: 10.5, margin: [0, 8, 0, 0] },
+      { text: institution.english, bold: true, fontSize: 10.5, margin: [0, 8, 0, 0] },
       { text: `${english ? "PO BOX" : "B.P."} : ${bulletinSettings.address || "YDE"} - ${english ? "Phone" : "Tél."} : ${bulletinSettings.phone || ""}`, fontSize: 8, margin: [0, 5, 0, 0] },
     ];
     const checkboxLine = (checked, label) => ({ columns: [
@@ -792,16 +851,13 @@ const Bulletins = (() => {
     const c = Storage.get("classes", classId);
     const settings = Storage.db().settings;
     const bulletinSettings = settings.bulletin || {};
-    const institution = institutionNames(bulletinSettings, settings);
     const english = isEnglishClass(c?.name);
     const text = bulletinTextForClass(c?.name);
     const scoped = Auth.scopedStudentIds();
     const selectedSequence = periodType === "term" ? null : sequence;
     const termSequences = periodType === "term" ? Grades.sequencesForTerm(term) : [];
     const periodLabel = periodType === "term" ? term : sequence;
-    const averageForSubject = (subjectId) => periodType === "term"
-      ? termSubjectAverage(studentId, subjectId, term)
-      : Grades.studentAverageForSubject(studentId, subjectId, term, sequence);
+    const averageForSubject = (subjectId) => periodType === "term" ? termSubjectAverage(studentId, subjectId, term) : Grades.studentAverageForSubject(studentId, subjectId, term, sequence);
     const subjects = Storage.all("subjects").filter((subject) => (c?.subjectTeachers || []).some((st) => st.subjectId === subject.id)).sort((a, b) => Utils.compareFrenchNames(a.name, b.name));
     const teachers = [...Storage.all("teachers")].sort(Utils.comparePeople);
     const mainTeacher = teachers.find((teacher) => teacher.id === c?.mainTeacherId);
@@ -820,15 +876,9 @@ const Bulletins = (() => {
       const assignment = (c.subjectTeachers || []).find((st) => st.subjectId === subject.id);
       const teacher = teachers.find((item) => item.id === assignment?.teacherId);
       rowsByGroup[subjectGroup(subject.name, c?.name)].push({
-        subject,
-        grades,
-        sequenceAverages: termSequences.map((termSequence) => Grades.studentAverageForSubject(studentId, subject.id, term, termSequence)),
-        harmonizedAverage: categoryAverage(grades, "harmonized"),
-        weeklyAverage: categoryAverage(grades, "weekly"),
-        average,
-        classSubjectAverage,
-        coefficient: Storage.subjectCoefficient(classId, subject.id),
-        teacher,
+        subject, grades, sequenceAverages: termSequences.map((termSequence) => Grades.studentAverageForSubject(studentId, subject.id, term, termSequence)),
+        harmonizedAverage: categoryAverage(grades, "harmonized"), weeklyAverage: categoryAverage(grades, "weekly"), average, classSubjectAverage,
+        coefficient: Storage.subjectCoefficient(classId, subject.id), teacher,
         rank: classRanking.findIndex((item) => item.student.id === studentId) + 1,
       });
     });
@@ -838,9 +888,7 @@ const Bulletins = (() => {
       : [text.subject, text.teacher, text.harmonized, text.weekly, text.average, text.coefficient, text.averageCoefficient, text.rank, text.classAverage, text.markCount, text.appreciation];
     const tableHeader = headerLabels.map((label) => ({ text: label, style: "tableHeader", fillColor: "#4abdec", color: "#000000" }));
     const totalLabelColumnCount = periodType === "term" ? 3 + termSequences.length : 5;
-    const bulletinColumnWidths = periodType === "term"
-      ? [82, 68, ...termSequences.map(() => 46), 43, 25, 39, 27, 40, 30, 66]
-      : [82, 68, 51, 56, 38, 25, 39, 27, 40, 30, 66];
+    const bulletinColumnWidths = periodType === "term" ? [82, 68, ...termSequences.map(() => 46), 43, 25, 39, 27, 40, 30, 66] : [82, 68, 51, 56, 38, 25, 39, 27, 40, 30, 66];
     const body = [tableHeader];
     Object.keys(rowsByGroup).forEach((group) => {
       const groupRows = rowsByGroup[group];
@@ -903,21 +951,12 @@ const Bulletins = (() => {
       [{ text: text.classTeacher, style: "labelCell" }, { text: mainTeacher ? mainTeacher.firstName + " " + mainTeacher.lastName : "-", style: "valueCell" }, { text: text.classSize, style: "labelCell" }, { text: scoped ? "-" : classStudents.length, style: "valueCell" }],
     ];
     const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="68" height="92" viewBox="0 0 68 92"><rect x="1" y="1" width="66" height="90" fill="#eef3f8" stroke="#8896a8" stroke-width="2"/><circle cx="34" cy="30" r="13" fill="#8192a8"/><path d="M10 80c1-18 10-29 24-29s23  11  24 29v4H10z" fill="#8192a8"/></svg>`;
-    const studentPhotoCell = {
-      ...(studentPhoto ? { image: studentPhotoKey } : { svg: avatarSvg }),
-      width: 76, height: 304 / 3, rowSpan: identityRows.length, alignment: "center", margin: [0, 0, 0, 0],
-    };
-    const identityRowsWithPhoto = identityRows.map((row, index) => index === 0
-      ? [...row, studentPhotoCell]
-      : [...row, { text: "", style: "emptyCell" }]);
+    const studentPhotoCell = { ...(studentPhoto ? { image: studentPhotoKey } : { svg: avatarSvg }), width: 76, height: 304 / 3, rowSpan: identityRows.length, alignment: "center", margin: [0, 0, 0, 0] };
+    const identityRowsWithPhoto = identityRows.map((row, index) => index === 0 ? [...row, studentPhotoCell] : [...row, { text: "", style: "emptyCell" }]);
     return {
       pageSize: "A4", pageMargins: [18, 12, 18, 12],
       content: [
-        { table: { widths: ["*", 72, "*"], body: [[
-          { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 6 }, { text: "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 6 }, { text: "DELEGATION REGIONALE DU CENTRE", fontSize: 6 }, { text: "DELEGATION DEPARTEMENTALE DU MFOUNDI", fontSize: 6 }, { text: institution.french, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tel. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-          logo ? { image: "establishmentLogo", fit: [62, 62], alignment: "center" } : { text: "", style: "emptyCell" },
-          { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 6 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 6 }, { text: "REGIONAL DELEGATION OF THE CENTER", fontSize: 6 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 6 }, { text: institution.english, bold: true, fontSize: 8 }, { text: "P.O. BOX: " + (bulletinSettings.address || "YDE") + " - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
-        ]] }, layout: "noBorders", margin: [0, 0, 0, 2] },
+        buildBulletinPdfHeader(settings, logo),
         { text: text.academicYear + ": " + settings.currentYear, alignment: "center", fontSize: 7, margin: [0, 0, 0, 5] },
         { table: { widths: ["*"], body: [[{ text: text.report + " — " + displayPeriod(periodLabel, english).toUpperCase(), style: "bulletinTitle" }]] }, layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8, hLineColor: () => "222222", vLineColor: () => "222222", paddingTop: () => 2, paddingBottom: () => 2 }, margin: [70, 0, 70, 5] },
         { table: { widths: [100, "*", 55, 55, 76], body: identityRowsWithPhoto }, fontSize: 7, margin: [0, 0, 0, 6], layout: { paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } },
@@ -928,17 +967,224 @@ const Bulletins = (() => {
         { columns: [{ text: "", width: "*" }, { text: text.reportNotice, width: "auto", alignment: "center" }, { text: new Date().toLocaleString(english ? "en-GB" : "fr-FR"), width: "*", alignment: "right" }], italics: true, fontSize: 6.2, margin: [0, 3, 0, 0] },
         { text: text.legend, alignment: "center", fontSize: 6.2, margin: [0, 5, 0, 0] },
       ],
-      styles: {
-        tableHeader: { bold: true, color: "#000000", fillColor: "#4abdec", alignment: "center" },
-        bulletinTitle: { bold: true, fontSize: 11, alignment: "center" },
-        labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] },
-        valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] },
-        summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" },
-        emptyCell: { text: "", fillColor: "white", color: "black" },
-      },
-      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { [studentPhotoKey]: studentPhoto } : {}) } } : {}),
-      defaultStyle: { font: "Roboto", fontSize: 8 },
+      styles: { tableHeader: { bold: true, color: "#000000", fillColor: "#4abdec", alignment: "center" }, bulletinTitle: { bold: true, fontSize: 11, alignment: "center" }, labelCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] }, valueCell: { bold: true, fillColor: "#ffffff", color: "#000000", alignment: "center", margin: [2, 2, 2, 2] }, summaryHeader: { bold: true, fillColor: "d7d7f5", alignment: "center" }, emptyCell: { text: "", fillColor: "white", color: "black" } },
+      ...(logo || studentPhoto ? { images: { ...(logo ? { establishmentLogo: logo } : {}), ...(studentPhoto ? { [studentPhotoKey]: studentPhoto } : {}) } } : {}), defaultStyle: { font: "Roboto", fontSize: 8 },
     };
+  }
+
+  function buildCouncilStatistics(classItem, term, sequence, periodType = "term", year = Storage.db().settings.currentYear) {
+    const students = Storage.all("students").filter((student) => student.classId === classItem.id && (!student.status || !/inact|archiv|radi/i.test(student.status)));
+    const entries = students.map((student) => ({ student, average: periodType === "sequence" ? Grades.studentGeneralAverage(student.id, classItem.id, term, sequence) : termGeneralAverage(student.id, classItem.id, term), attendance: councilAttendanceStats(student.id, term, sequence, periodType, year) }));
+    const assessed = entries.filter((entry) => entry.average !== null && Number.isFinite(Number(entry.average)));
+    const genderStats = (predicate) => { const all = entries.filter((entry) => predicate(entry.student.gender)); const graded = all.filter((entry) => entry.average !== null); return { enrolled: all.length, assessed: graded.length, repeaters: all.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: graded.filter((entry) => entry.average >= 10).length }; };
+    const labels = ["[0 - 5[", "[5 - 8[", "[8 - 10[", "[10 - 12[", "[12 - 14[", "[14 - 16[", "[16 - 20]"];
+    const bands = labels.map((label) => ({ label, male: 0, female: 0, total: 0, percentage: 0 }));
+    assessed.forEach((entry) => { const band = bands[averageBandIndex(entry.average)]; if (!band) return; band.total++; if (isCouncilMale(entry.student.gender)) band.male++; if (isCouncilFemale(entry.student.gender)) band.female++; });
+    bands.forEach((band) => { band.percentage = assessed.length ? band.total * 100 / assessed.length : 0; });
+    const distinctions = { honour: 0, encouragement: 0, congratulations: 0 };
+    assessed.forEach((entry) => { const band = councilDistinctionBand(entry.average); if (band) distinctions[band]++; });
+    const extreme = (predicate) => { const list = assessed.filter((entry) => !predicate || predicate(entry.student.gender)).sort((a, b) => b.average - a.average); return { highest: list[0] || null, lowest: list.length ? list[list.length - 1] : null }; };
+    const indisciplined = entries.filter((entry) => entry.attendance.unjustified || entry.attendance.exclusions).sort((a, b) => (b.attendance.unjustified + b.attendance.exclusions * 3) - (a.attendance.unjustified + a.attendance.exclusions * 3)).slice(0, 5);
+    const attendance = entries.reduce((total, entry) => ({
+      total: total.total + entry.attendance.total,
+      justified: total.justified + entry.attendance.justified,
+      unjustified: total.unjustified + entry.attendance.unjustified,
+      exclusions: total.exclusions + entry.attendance.exclusions,
+    }), { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
+    return { enrolled: entries.length, assessed: assessed.length, male: genderStats(isCouncilMale), female: genderStats(isCouncilFemale), repeaters: entries.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: assessed.filter((entry) => entry.average >= 10).length, classAverage: assessed.length ? assessed.reduce((sum, entry) => sum + entry.avg, 0) / assessed.length : null, passRate: assessed.length ? assessed.filter((entry) => entry.average >= 10).length * 100 / assessed.length : 0, bands, distinctions, extremes: { all: extreme(), male: extreme(isCouncilMale), female: extreme(isCouncilFemale) }, attendance, indisciplined, ranking: [...assessed].sort((a, b) => b.average - a.average) };
+  }
+
+  function buildCouncilPdfDefinition(classItem, term, sequence, periodType = "term", year = Storage.db().settings.currentYear, logo = "") {
+    const settings = Storage.db().settings;
+    const stats = buildCouncilStatistics(classItem, term, sequence, periodType, year);
+    const profile = classifyCouncilClass(classItem);
+    const teacher = Storage.all("teachers").find((item) => item.id === classItem?.mainTeacherId);
+    const periodName = periodType === "term" ? term : sequence;
+    const periodTitle = periodType === "term" ? "TRIMESTRIEL" : "SÉQUENTIEL";
+    const personName = (entry) => entry ? `${entry.student?.firstName || ""} ${entry.student?.lastName || ""}`.trim() || "-" : "-";
+    const averageText = (entry) => entry?.average == null ? "-" : Number(entry.average).toFixed(2).replace(".", ",");
+    const head = (text, options = {}) => ({ text, bold: true, alignment: "center", fillColor: "#d9eaf2", margin: [1, 2, 1, 2], ...options });
+    const value = (text, options = {}) => ({ text: text === null || text === undefined || text === "" ? "-" : String(text), alignment: "center", margin: [1, 1.5, 1, 1.5], ...options });
+    const sectionTitle = (text) => ({ text, bold: true, alignment: "center", margin: [0, 4, 0, 2], decoration: "underline" });
+    const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 1.5, paddingBottom: () => 1.5 };
+    const metadataBody = [
+      [head("CLASSE"), value(classItem?.name || "-", { bold: true }), head("ANNÉE SCOLAIRE"), value(year || "-")],
+      [head("SECTION"), value(`Enseignement ${profile.section}`), head("CYCLE"), value(profile.cycle)],
+      [head("FILIÈRE / SPÉCIALITÉ"), value(profile.section === "Technique" ? profile.specialty : "-"), head("PÉRIODE"), value(periodName || "-")],
+      [head("PROFESSEUR PRINCIPAL"), { text: teacher ? `${teacher.firstName} ${teacher.lastName}` : "-", colSpan: 3, margin: [2, 1.5, 2, 1.5] }, {}, {}],
+    ];
+    const indicatorsBody = [
+      [head("INDICATEURS"), head("MASCULIN"), head("FÉMININ"), head("TOTAL")],
+      [value("Effectif inscrit", { alignment: "left", bold: true }), value(stats.male.enrolled), value(stats.female.enrolled), value(stats.enrolled, { bold: true })],
+      [value("Élèves évalués", { alignment: "left", bold: true }), value(stats.male.assessed), value(stats.female.assessed), value(stats.assessed, { bold: true })],
+      [value("Redoublants", { alignment: "left", bold: true }), value(stats.male.repeaters), value(stats.female.repeaters), value(stats.repeaters, { bold: true })],
+      [value("Moyenne >= 10/20", { alignment: "left", bold: true }), value(stats.male.passed), value(stats.female.passed), value(stats.passed, { bold: true })],
+      [value("Moyenne de classe", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.classAverage === null ? "-" : stats.classAverage.toFixed(2).replace(".", ",") + " / 20", { bold: true })],
+      [value("Taux de réussite", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.assessed ? stats.passRate.toFixed(2).replace(".", ",") + " %" : "0 %", { bold: true })],
+      [value("Absences : total / justifiées / non justifiées", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(`${stats.attendance.total} / ${stats.attendance.justified} / ${stats.attendance.unjustified}`, { bold: true })],
+      [value("Exclusions", { alignment: "left", bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.attendance.exclusions, { bold: true })],
+    ];
+    const resultBody = [
+      [head("TRANCHE DE MOYENNES"), head("MASCULIN"), head("FÉMININ"), head("NOMBRE"), head("%")],
+      ...stats.bands.map((band) => [value(band.label, { bold: true }), value(band.male), value(band.female), value(band.total), value(`${band.percentage.toFixed(2).replace(".", ",")} %`)]),
+      [value("TABLEAU D'HONNEUR (≥ 12)", { bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.distinctions.honour + stats.distinctions.encouragement + stats.distinctions.congratulations), value("-")],
+      [value("ENCOURAGEMENTS (≥ 14)", { bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.distinctions.encouragement + stats.distinctions.congratulations), value("-")],
+      [value("FÉLICITATIONS (≥ 16)", { bold: true }), { text: "-", colSpan: 2, alignment: "center" }, {}, value(stats.distinctions.congratulations), value("-")],
+    ];
+    const extremeRows = [[head("CATÉGORIE"), head("PREMIER(ÈRE)"), head("MOYENNE"), head("DERNIER(ÈRE)"), head("MOYENNE")]];
+    [["CLASSE", stats.extremes.all], ["MASCULIN", stats.extremes.male], ["FÉMININ", stats.extremes.female]].forEach(([label, extremes]) => {
+      extremeRows.push([value(label, { bold: true }), value(personName(extremes.highest), { alignment: "left" }), value(averageText(extremes.highest)), value(personName(extremes.lowest), { alignment: "left" }), value(averageText(extremes.lowest))]);
+    });
+    const disciplineRows = [[head("RANG"), head("NOM ET PRÉNOMS"), head("ABSENCES NON JUSTIFIÉES"), head("EXCLUSIONS")]];
+    if (stats.indisciplined.length) {
+      stats.indisciplined.slice(0, 3).forEach((entry, index) => disciplineRows.push([value(index + 1), value(personName(entry), { alignment: "left" }), value(entry.attendance.unjustified), value(entry.attendance.exclusions)]));
+    } else disciplineRows.push([{ text: "Aucun élève signalé sur la période", colSpan: 4, alignment: "center" }, {}, {}, {}]);
+    return {
+      pageSize: "A4", pageOrientation: "portrait", pageMargins: [22, 15, 22, 15],
+      ...(logo ? { images: { establishmentLogo: logo } } : {}),
+      content: [
+        buildBulletinPdfHeader(settings, logo),
+        { text: `PROCÈS VERBAL ${periodTitle} DU CONSEIL DE CLASSE`, bold: true, fontSize: 12.5, alignment: "center", margin: [0, 3, 0, 5] },
+        { table: { widths: [92, "*", 82, "*"], body: metadataBody, dontBreakRows: true }, fontSize: 7.2, layout },
+        sectionTitle("PROFIL / INDICATEURS DE LA CLASSE"),
+        { table: { widths: ["*", 72, 72, 65], body: indicatorsBody, dontBreakRows: true }, fontSize: 7.2, layout },
+        sectionTitle("RÉSULTATS SCOLAIRES"),
+        { table: { widths: ["*", 86, 86, 58, 48], body: resultBody, dontBreakRows: true }, fontSize: 6.4, layout },
+        sectionTitle("LES EXTRÊMES DE LA CLASSE / GENRE"),
+        { table: { widths: [55, "*", 48, "*", 48], body: extremeRows, dontBreakRows: true }, fontSize: 6.8, layout },
+        sectionTitle("LES PLUS INDISCIPLINÉS DE LA CLASSE"),
+        { table: { widths: [36, "*", 105, 62], body: disciplineRows, dontBreakRows: true }, fontSize: 6.8, layout },
+        { text: "LES SIGNATURES", bold: true, alignment: "center", margin: [0, 7, 0, 3] },
+        { columns: [
+          { text: "LE PROFESSEUR PRINCIPAL", width: "*", alignment: "center", bold: true },
+          { text: "LE PRÉFET DES ÉTUDES", width: "*", alignment: "center", bold: true },
+          { text: "LE PRINCIPAL", width: "*", alignment: "center", bold: true },
+        ], fontSize: 7.5 },
+        { columns: [{ text: "\n", width: "*" }, { text: "\n", width: "*" }, { text: "\n", width: "*" }] },
+      ],
+      styles: { emptyCell: { text: "", fillColor: "white", color: "black" } },
+      defaultStyle: { font: "Roboto", fontSize: 7.2, color: "#000000" },
+    };
+  }
+
+  function classifyCouncilClass(classItem) {
+    const label = normalizedLabel(`${classItem?.name || ""} ${classItem?.level || ""}`);
+    const technical = /\b(ESF|ESCOM|IH|COME|ELEC|ELECTRICITE)\b/.test(label);
+    const section = technical ? "Technique" : "Général";
+    const explicitTechnicalCycle = /\b\d+(?:ERE|EME)?\s+ANNEE\b/.test(label);
+    const generalSecondCycle = /\b(2NDE|SECONDE|PREMIERE|TERMINALE|TLE)\b|\b1ER[E]?\b/.test(label);
+    const cycle = technical ? (explicitTechnicalCycle ? "1er cycle" : "2nd cycle") : (generalSecondCycle ? "2nd cycle" : "1er cycle");
+    const level = classItem?.level || (classItem?.name || "").split(/\s+/).slice(0, 2).join(" ") || "-";
+    const specialty = /\bESF\b/.test(label) ? "ESF"
+      : /\bESCOM\b/.test(label) ? "ESCOM"
+        : /\bIH\b/.test(label) || /\bCOME\b/.test(label) ? "IH (COME)"
+          : /\b(ELEC|ELECTRICITE)\b/.test(label) ? "ÉLECTRICITÉ"
+            : "Enseignement général";
+    return { section, cycle, level, specialty };
+  }
+
+  function compareCouncilClasses(left, right) {
+    const a = classifyCouncilClass(left);
+    const b = classifyCouncilClass(right);
+    const sectionOrder = a.section === b.section ? 0 : a.section === "Général" ? -1 : 1;
+    const cycleOrder = a.cycle === b.cycle ? 0 : a.cycle === "1er cycle" ? -1 : 1;
+    const levelOrder = (item) => {
+      const n = normalizedLabel(item.name || item.level || "");
+      if (/\b6/.test(n)) return 6;
+      if (/\b5/.test(n)) return 5;
+      if (/\b4/.test(n)) return 4;
+      if (/\b3/.test(n)) return 3;
+      if (/\b2NDE|SECONDE|\b2\b/.test(n)) return 2;
+      if (/PREMIERE|\b1ER|\b1ERE|\b1\b/.test(n)) return 1;
+      if (/TERMINALE|TLE/.test(n)) return 0;
+      return 99;
+    };
+    if (!sectionOrder && !cycleOrder && a.section === "Technique") {
+      const technicalLevel = (item) => Number(normalizedLabel(item.name || item.level || "").match(/^\d+/)?.[0] || 99);
+      const byTechnicalLevel = technicalLevel(left) - technicalLevel(right);
+      if (byTechnicalLevel) return byTechnicalLevel;
+    }
+    return sectionOrder || cycleOrder || levelOrder(right) - levelOrder(left) || String(left.name || "").localeCompare(String(right.name || ""), "fr");
+  }
+
+  function filterCouncilClasses(classes, options = {}) {
+    const scope = options.scope || "all";
+    const target = String(options.target || "");
+    return classes.filter((classItem) => {
+      if (options.year && String(classItem.year || "") !== String(options.year)) return false;
+      const profile = classifyCouncilClass(classItem);
+      if (scope === "section") return target ? profile.section === target : true;
+      if (scope === "cycle") return target ? `${profile.section}|${profile.cycle}` === target : true;
+      if (scope === "specialty") return profile.section === "Technique" && profile.specialty === target;
+      if (scope === "class") return String(classItem.id) === target;
+      return true;
+    }).sort(compareCouncilClasses);
+  }
+
+  function averageBandIndex(value) {
+    const average = Number(value);
+    if (!Number.isFinite(average)) return -1;
+    if (average < 5) return 0;
+    if (average < 8) return 1;
+    if (average < 10) return 2;
+    if (average < 12) return 3;
+    if (average < 14) return 4;
+    if (average < 16) return 5;
+    if (average <= 20) return 6;
+    return -1;
+  }
+
+  function councilDistinctionBand(value) {
+    const average = Number(value);
+    if (average >= 16) return "congratulations";
+    if (average >= 14) return "encouragement";
+    if (average >= 12) return "honour";
+    return null;
+  }
+
+  function isCouncilMale(gender) {
+    return ["m", "male", "masculin", "homme", "garcon", "garçon"].includes(normalizedLabel(gender).toLowerCase());
+  }
+
+  function isCouncilFemale(gender) {
+    return ["f", "female", "feminin", "féminin", "femme", "fille"].includes(normalizedLabel(gender).toLowerCase());
+  }
+
+  function isRepeatingCouncilStudent(student) {
+    return Boolean(student?.repeating || student?.isRepeating || student?.redoublant || /redoubl|repeat/i.test(String(student?.status || "")));
+  }
+
+  function councilRecordMatchesPeriod(record, term, sequence, periodType, year) {
+    const date = String(record?.date || "");
+    if (year && date) {
+      const [startYear, endYear] = String(year).split("-").map(Number);
+      const recordYear = Number(date.slice(0, 4));
+      if (Number.isFinite(startYear) && Number.isFinite(endYear) && (recordYear < startYear || recordYear > endYear)) return false;
+    }
+    if (record?.term && String(record.term) !== String(term)) return false;
+    return periodType !== "sequence" || !record?.sequence || String(record.sequence) === String(sequence);
+  }
+
+  function councilAttendanceStats(studentId, term, sequence, periodType, year) {
+    const records = Storage.all("attendance").filter((record) => record.type === "student" && String(record.personId) === String(studentId) && councilRecordMatchesPeriod(record, term, sequence, periodType, year));
+    return records.reduce((stats, record) => {
+      const status = normalizedLabel(record.status);
+      if (status.includes("EXCLUSION")) stats.exclusions++;
+      if (status.includes("ABSENT") && record.justified) stats.justified++;
+      if (status.includes("ABSENT") && !record.justified) stats.unjustified++;
+      if (status.includes("ABSENT")) stats.total++;
+      return stats;
+    }, { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
+  }
+
+  function buildBulletinPdfHeader(settings, logo = "") {
+    const bulletinSettings = settings.bulletin || {};
+    const institution = institutionNames(bulletinSettings, settings);
+    return { table: { widths: ["*", 72, "*"], body: [[
+      { stack: [{ text: "REPUBLIQUE DU CAMEROUN", bold: true }, { text: "PAIX - TRAVAIL - PATRIE", fontSize: 6 }, { text: "MINISTERE DES ENSEIGNEMENTS SECONDAIRES", fontSize: 6 }, { text: "DÉLÉGATION RÉGIONALE DU CENTRE", fontSize: 6 }, { text: "DÉLÉGATION DÉPARTEMENTALE DU MFOUNDI", fontSize: 6 }, { text: institution.french, bold: true, fontSize: 8 }, { text: "B.P : " + (bulletinSettings.address || "YDE") + " - Tel. : " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+      logo ? { image: "establishmentLogo", fit: [62, 62], alignment: "center" } : { text: "", style: "emptyCell" },
+      { stack: [{ text: "REPUBLIC OF CAMEROON", bold: true }, { text: "PEACE - WORK - FATHERLAND", fontSize: 6 }, { text: "MINISTRY OF SECONDARY EDUCATION", fontSize: 6 }, { text: "REGIONAL DELEGATION OF THE CENTRE", fontSize: 6 }, { text: "DIVISIONAL DELEGATION OF MFOUNDI", fontSize: 6 }, { text: institution.english, bold: true, fontSize: 8 }, { text: "P.O. BOX: " + (bulletinSettings.address || "YDE") + " - Phone: " + (bulletinSettings.phone || ""), fontSize: 7 }], alignment: "center" },
+    ]] }, layout: "noBorders", margin: [0, 0, 0, 2] };
   }
 
   function loadLogoDataUrl() {
@@ -1017,5 +1263,29 @@ const Bulletins = (() => {
     });
   }
 
-  return { render, loadLogoDataUrl };
+  async function downloadCouncilPdf(options = {}) {
+    if (typeof pdfMake !== "object" || typeof pdfMake.createPdf !== "function") {
+      return Utils.toast("PDFMake n'est pas disponible", "error");
+    }
+    const year = options.year || Storage.db().settings.currentYear;
+    const classesWithStudents = Storage.all("classes").filter((classItem) => Storage.all("students").some((student) => student.classId === classItem.id && (!student.status || !/inact|archiv|radi/i.test(student.status))));
+    const classes = filterCouncilClasses(classesWithStudents, { ...options, year });
+    if (!classes.length) return Utils.toast("Aucune classe disponible pour ce filtre", "error");
+    const periodType = options.periodType === "term" ? "term" : "sequence";
+    const periodName = periodType === "term" ? options.term : options.sequence;
+    try {
+      const logo = await loadLogoDataUrl();
+      const first = buildCouncilPdfDefinition(classes[0], options.term, options.sequence, periodType, year, logo);
+      classes.slice(1).forEach((classItem) => first.content.push({ text: "", pageBreak: "before" }, ...buildCouncilPdfDefinition(classItem, options.term, options.sequence, periodType, year, logo).content));
+      const filename = `Proces-verbaux-conseil-${periodName || "periode"}-${year}.pdf`;
+      await Utils.downloadPdfMake(first, filename);
+      await Storage.logAction(`Téléchargement des procès-verbaux du conseil de classe : portée « ${options.scope || "all"} », ${classes.length} classe(s), période « ${periodName || "-"} », fichier « ${filename} »`);
+      Utils.toast(`${classes.length} procès-verbal(aux) de conseil de classe téléchargé(s)`, "success");
+    } catch (error) {
+      console.error("Erreur de génération des procès-verbaux", error);
+      Utils.toast(`Échec du téléchargement PDF : ${error.message || error}`, "error");
+    }
+  }
+
+  return { render, loadLogoDataUrl, classifyCouncilClass, compareCouncilClasses, filterCouncilClasses, averageBandIndex, councilDistinctionBand, buildCouncilStatistics, buildCouncilPdfDefinition, downloadCouncilPdf };
 })();
