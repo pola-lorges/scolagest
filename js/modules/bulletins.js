@@ -332,13 +332,48 @@ const Bulletins = (() => {
     return !scoped || Storage.all("students").some((student) => scoped.includes(student.id) && student.classId === classId);
   }
 
+  function sameCouncilId(left, right) {
+    return left !== null && left !== undefined && right !== null && right !== undefined && String(left).trim() === String(right).trim();
+  }
+
+  function normalizeCouncilYear(year) {
+    return String(year || "").replace(/\s+/g, "").toLowerCase();
+  }
+
+  function isActiveCouncilStudent(student) {
+    return Boolean(student) && !/inact|archiv|radi|d[eé]sactiv|transf[eé]r|renvoy/i.test(normalizedLabel(student.status));
+  }
+
+  function councilStudentBelongsToClass(student, classItem, year = "") {
+    if (!student || !classItem) return false;
+    const wantedYear = normalizeCouncilYear(year);
+    const classYear = normalizeCouncilYear(classItem.year);
+    const studentYear = normalizeCouncilYear(student.year);
+    const directMatch = sameCouncilId(student.classId, classItem.id);
+    const historyMatch = (student.classHistory || []).some((entry) => sameCouncilId(entry?.classId, classItem.id) && (!wantedYear || normalizeCouncilYear(entry?.year) === wantedYear));
+    if (!directMatch && !historyMatch) return false;
+    if (!wantedYear) return true;
+    if (classYear === wantedYear || studentYear === wantedYear) return true;
+    return historyMatch && (!classYear || !studentYear);
+  }
+
+  function councilStudentsForClass(classItem, year = "", scoped = null) {
+    return Storage.all("students").filter((student) => isActiveCouncilStudent(student)
+      && councilStudentBelongsToClass(student, classItem, year)
+      && (!scoped || scoped.some((studentId) => sameCouncilId(studentId, student.id))));
+  }
+
+  function eligibleCouncilClasses(classes, year = "", scoped = null) {
+    return classes.filter((classItem) => councilStudentsForClass(classItem, year, scoped).length > 0);
+  }
+
   function render(container) {
     const scoped = Auth.scopedStudentIds();
     const classes = Storage.all("classes").filter((c) => {
       if (!scoped) return true;
       return Storage.all("students").some((s) => scoped.includes(s.id) && s.classId === c.id);
     }).sort(compareCouncilClasses);
-    const councilClasses = classes.filter((classItem) => Storage.all("students").some((student) => student.classId === classItem.id && (!scoped || scoped.includes(student.id))));
+    const councilClasses = eligibleCouncilClasses(classes, "", scoped);
     const councilYears = [...new Set([Storage.db().settings.currentYear, ...councilClasses.map((classItem) => classItem.year).filter(Boolean)])];
     container.innerHTML = `
       <div class="panel">
@@ -992,7 +1027,7 @@ const Bulletins = (() => {
   }
 
   function buildCouncilStatistics(classItem, term, sequence, periodType = "term", year = Storage.db().settings.currentYear) {
-    const students = Storage.all("students").filter((student) => student.classId === classItem.id && (!student.status || !/inact|archiv|radi/i.test(student.status)));
+    const students = councilStudentsForClass(classItem, year);
     const entries = students.map((student) => ({ student, average: finiteAverage(periodType === "sequence" ? Grades.studentGeneralAverage(student.id, classItem.id, term, sequence) : termGeneralAverage(student.id, classItem.id, term)), attendance: councilAttendanceStats(student.id, term, sequence, periodType, year) }));
     const assessed = entries.filter((entry) => entry.average !== null);
     const genderStats = (predicate) => { const all = entries.filter((entry) => predicate(entry.student.gender)); const graded = all.filter((entry) => entry.average !== null); return { enrolled: all.length, assessed: graded.length, repeaters: all.filter((entry) => isRepeatingCouncilStudent(entry.student)).length, passed: graded.filter((entry) => entry.average >= 10).length }; };
@@ -1022,10 +1057,10 @@ const Bulletins = (() => {
     const periodTitle = periodType === "term" ? "TRIMESTRIEL" : "SÉQUENTIEL";
     const personName = (entry) => entry ? `${entry.student?.firstName || ""} ${entry.student?.lastName || ""}`.trim() || "-" : "-";
     const averageText = (entry) => formatAverage(entry?.average);
-    const head = (text, options = {}) => ({ text, bold: true, alignment: "center", fillColor: "#d9eaf2", margin: [1, 3, 1, 3], ...options });
-    const value = (text, options = {}) => ({ text: text === null || text === undefined || text === "" ? "-" : String(text), alignment: "center", margin: [1, 2.5, 1, 2.5], ...options });
-    const sectionTitle = (text) => ({ text, bold: true, alignment: "center", margin: [0, 8, 0, 4], decoration: "underline" });
-    const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.5, paddingBottom: () => 2.5 };
+    const head = (text, options = {}) => ({ text, bold: true, alignment: "center", fillColor: "#d9eaf2", margin: [1, 1.5, 1, 1.5], ...options });
+    const value = (text, options = {}) => ({ text: text === null || text === undefined || text === "" ? "-" : String(text), alignment: "center", margin: [1, 1, 1, 1], ...options });
+    const sectionTitle = (text) => ({ text, bold: true, alignment: "center", margin: [0, 4, 0, 2], decoration: "underline" });
+    const layout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 1.5, paddingRight: () => 1.5, paddingTop: () => 1.2, paddingBottom: () => 1.2 };
     const metadataBody = [
       [head("CLASSE"), value(classItem?.name || "-", { bold: true }), head("ANNÉE SCOLAIRE"), value(year || "-")],
       [head("SECTION"), value(`Enseignement ${profile.section}`), head("CYCLE"), value(profile.cycle)],
@@ -1063,7 +1098,7 @@ const Bulletins = (() => {
       ...(logo ? { images: { establishmentLogo: logo } } : {}),
       content: [
         buildBulletinPdfHeader(settings, logo),
-        { text: `PROCÈS VERBAL ${periodTitle} DU CONSEIL DE CLASSE`, bold: true, fontSize: 13, alignment: "center", margin: [0, 5, 0, 7] },
+        { text: `PROCÈS VERBAL ${periodTitle} DU CONSEIL DE CLASSE`, bold: true, fontSize: 13, alignment: "center", margin: [0, 3, 0, 5] },
         { table: { widths: [92, "*", 82, "*"], body: metadataBody, dontBreakRows: true }, fontSize: 7.5, layout },
         sectionTitle("PROFIL / INDICATEURS DE LA CLASSE"),
         { table: { widths: ["*", 72, 72, 65], body: indicatorsBody, dontBreakRows: true }, fontSize: 7.7, layout },
@@ -1073,13 +1108,13 @@ const Bulletins = (() => {
         { table: { widths: [55, "*", 48, "*", 48], body: extremeRows, dontBreakRows: true }, fontSize: 7.1, layout },
         sectionTitle("LES PLUS INDISCIPLINÉS DE LA CLASSE"),
         { table: { widths: [36, "*", 105, 62], body: disciplineRows, dontBreakRows: true }, fontSize: 7.1, layout },
-        { text: "LES SIGNATURES", bold: true, alignment: "center", margin: [0, 12, 0, 7] },
+        { text: "LES SIGNATURES", bold: true, alignment: "center", margin: [0, 8, 0, 5] },
         { columns: [
           { text: "LE PROFESSEUR PRINCIPAL", width: "*", alignment: "center", bold: true },
           { text: "LE PRÉFET DES ÉTUDES", width: "*", alignment: "center", bold: true },
           { text: "LE PRINCIPAL", width: "*", alignment: "center", bold: true },
         ], fontSize: 7.8 },
-        { columns: [{ text: "\n\n\n", width: "*" }, { text: "\n\n\n", width: "*" }, { text: "\n\n\n", width: "*" }], margin: [0, 4, 0, 0] },
+        { columns: [{ text: "\n\n\n\n\n", width: "*" }, { text: "\n\n\n\n\n", width: "*" }, { text: "\n\n\n\n\n", width: "*" }], margin: [0, 4, 0, 0] },
       ],
       styles: { emptyCell: { text: "", fillColor: "white", color: "black" } },
       defaultStyle: { font: "Roboto", fontSize: 7.5, color: "#000000" },
@@ -1177,7 +1212,7 @@ const Bulletins = (() => {
       return Utils.toast("PDFMake n'est pas disponible", "error");
     }
     const year = options.year || Storage.db().settings.currentYear;
-    const classesWithStudents = Storage.all("classes").filter((classItem) => Storage.all("students").some((student) => student.classId === classItem.id && (!student.status || !/inact|archiv|radi/i.test(student.status))));
+    const classesWithStudents = eligibleCouncilClasses(Storage.all("classes"), year);
     const classes = filterCouncilClasses(classesWithStudents, { ...options, year });
     if (!classes.length) return Utils.toast("Aucune classe disponible pour ce filtre", "error");
     const periodType = options.periodType === "term" ? "term" : "sequence";
@@ -1233,7 +1268,7 @@ const Bulletins = (() => {
     const scope = options.scope || "all";
     const target = String(options.target || "");
     return classes.filter((classItem) => {
-      if (options.year && String(classItem.year || "") !== String(options.year)) return false;
+      if (options.year && !councilStudentsForClass(classItem, options.year).length && normalizeCouncilYear(classItem.year) !== normalizeCouncilYear(options.year)) return false;
       const profile = classifyCouncilClass(classItem);
       if (scope === "section") return target ? profile.section === target : true;
       if (scope === "cycle") return target ? `${profile.section}|${profile.cycle}` === target : true;
@@ -1299,5 +1334,5 @@ const Bulletins = (() => {
     }, { total: 0, justified: 0, unjustified: 0, exclusions: 0 });
   }
 
-  return { render, loadLogoDataUrl, classifyCouncilClass, compareCouncilClasses, filterCouncilClasses, averageBandIndex, councilDistinctionBand, buildCouncilStatistics, buildCouncilPdfDefinition, downloadCouncilPdf };
+  return { render, loadLogoDataUrl, classifyCouncilClass, compareCouncilClasses, filterCouncilClasses, eligibleCouncilClasses, councilStudentsForClass, averageBandIndex, councilDistinctionBand, buildCouncilStatistics, buildCouncilPdfDefinition, downloadCouncilPdf };
 })();

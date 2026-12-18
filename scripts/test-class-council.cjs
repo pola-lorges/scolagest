@@ -119,10 +119,31 @@ async function main() {
   assert.doesNotMatch(text, /NaN\/20|NaN \/ 20|B\.P\.?\s*:\s*B\.P\.?/i);
   assert.deepEqual(Array.from(definition.pageMargins), [26, 18, 26, 18]);
   assert.match(text, /LES SIGNATURES LE PROFESSEUR PRINCIPAL LE PRÉFET DES ÉTUDES LE PRINCIPAL/);
+  const indicatorTable = definition.content.find((item) => item.table?.body?.[0]?.[0]?.text === "INDICATEURS");
+  assert.equal(indicatorTable.layout.paddingTop(), 1.2, "compact top padding above the signatures");
+  assert.equal(indicatorTable.layout.paddingBottom(), 1.2, "compact bottom padding above the signatures");
+  const signatureSpacer = definition.content.find((item) => item.columns && item.columns[0]?.text === "\n\n\n\n\n");
+  assert.ok(signatureSpacer, "the signature and stamp area reserves five blank lines");
 
   await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "section", target: "Général" });
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].definition.content.filter((item) => item.pageBreak === "before").length, 1, "one explicit page break between two selected classes");
+
+  const legacySpanishClass = { id: 33, name: "3ème Esp", level: "3ème", year: "2025-2026" };
+  data.classes.push(legacySpanishClass);
+  data.students.push({ id: "s-3esp", classId: " 33 ", year: "2026-2027", firstName: "Élève", lastName: "Espagnol", gender: "M", status: "actif", classHistory: [{ year: "2026-2027", classId: "33", className: "3ème Esp" }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(B.classifyCouncilClass(legacySpanishClass))), { section: "Général", cycle: "1er cycle", level: "3ème", specialty: "Enseignement général" });
+  assert.deepEqual(B.eligibleCouncilClasses([legacySpanishClass], "2026-2027").map((item) => item.id), [33], "3ème Esp remains eligible despite stale class year and ID type");
+  assert.deepEqual(B.filterCouncilClasses([legacySpanishClass], { year: "2026-2027", scope: "cycle", target: "Général|1er cycle" }).map((item) => item.id), [33], "3ème Esp is listed in its cycle");
+  assert.deepEqual(B.filterCouncilClasses([legacySpanishClass], { year: "2026-2027", scope: "class", target: "33" }).map((item) => item.id), [33], "3ème Esp is listed by its class ID");
+  assert.equal(B.buildCouncilStatistics(legacySpanishClass, "Trimestre 1", "Séquence 1", "sequence", "2026-2027").enrolled, 1, "a class is not excluded when it has no grades for the period");
+
+  await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "all" });
+  const globalPdf = downloads.at(-1).definition;
+  assert.match(allStrings(globalPdf.content).join(" "), /3ème Esp/, "the global PDF contains the 3ème Esp page");
+  assert.equal(globalPdf.content.filter((item) => item.pageBreak === "before").length, 3, "one explicit page break per additional eligible class");
+  await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "cycle", target: "Général|1er cycle" });
+  assert.match(allStrings(downloads.at(-1).definition.content).join(" "), /3ème Esp/, "the cycle PDF contains the 3ème Esp page");
   console.log("Class council classification, statistics, thresholds and PDF generation: OK");
 }
 
