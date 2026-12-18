@@ -129,14 +129,23 @@ async function main() {
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].definition.content.filter((item) => item.pageBreak === "before").length, 1, "one explicit page break between two selected classes");
 
-  const legacySpanishClass = { id: 33, name: "3ème Esp", level: "3ème", year: "2025-2026" };
+  const legacySpanishClass = { id: 33, name: "3ème Esp", level: "3ème", year: "2025-2026", subjectTeachers: [{ subjectId: "math", coefficient: 1 }] };
   data.classes.push(legacySpanishClass);
-  data.students.push({ id: "s-3esp", classId: " 33 ", year: "2026-2027", firstName: "Élève", lastName: "Espagnol", gender: "M", status: "actif", classHistory: [{ year: "2026-2027", classId: "33", className: "3ème Esp" }] });
+  const spanishAverages = [8, 9.28, 11, 15];
+  data.students.push(...Array.from({ length: 16 }, (_, index) => ({
+    id: `s-3esp-${index % 4}`, classId: 33, year: "2026-2027", firstName: `Esp${index + 1}`, lastName: "Conseil",
+    gender: index % 2 ? "F" : "M", status: index < 12 ? "inactif-import" : "actif",
+    classHistory: [{ year: "2026-2027", classId: "33", className: "3ème Esp" }],
+  })));
+  data.grades.push(...spanishAverages.map((value, index) => ({
+    id: `grade-3esp-${index}`, studentId: `s-3esp-${index}`, classId: 33, subjectId: "math",
+    term: "Trimestre 1", sequence: "Séquence 1", type: "Évaluation harmonisée", value, max: 20,
+  })));
   assert.deepEqual(JSON.parse(JSON.stringify(B.classifyCouncilClass(legacySpanishClass))), { section: "Général", cycle: "1er cycle", level: "3ème", specialty: "Enseignement général" });
   assert.deepEqual(B.eligibleCouncilClasses([legacySpanishClass], "2026-2027").map((item) => item.id), [33], "3ème Esp remains eligible despite stale class year and ID type");
   assert.deepEqual(B.filterCouncilClasses([legacySpanishClass], { year: "2026-2027", scope: "cycle", target: "Général|1er cycle" }).map((item) => item.id), [33], "3ème Esp is listed in its cycle");
   assert.deepEqual(B.filterCouncilClasses([legacySpanishClass], { year: "2026-2027", scope: "class", target: "33" }).map((item) => item.id), [33], "3ème Esp is listed by its class ID");
-  assert.equal(B.buildCouncilStatistics(legacySpanishClass, "Trimestre 1", "Séquence 1", "sequence", "2026-2027").enrolled, 1, "a class is not excluded when it has no grades for the period");
+  assert.equal(B.councilStudentsForClass(legacySpanishClass, "2026-2027").length, 16, "the selector and PDF expose all 16 bulletin rows");
 
   await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "all" });
   const globalPdf = downloads.at(-1).definition;
@@ -144,6 +153,33 @@ async function main() {
   assert.equal(globalPdf.content.filter((item) => item.pageBreak === "before").length, 3, "one explicit page break per additional eligible class");
   await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "cycle", target: "Général|1er cycle" });
   assert.match(allStrings(downloads.at(-1).definition.content).join(" "), /3ème Esp/, "the cycle PDF contains the 3ème Esp page");
+
+  const spanishStats = B.buildCouncilStatistics(legacySpanishClass, "Trimestre 1", "Séquence 1", "sequence", "2026-2027");
+  const spanishBulletinRanking = context.Grades.classRanking(33, "Trimestre 1", "Séquence 1");
+  assert.equal(spanishStats.enrolled, 16, "3ème Esp keeps every bulletin row in its enrolment");
+  assert.equal(spanishStats.assessed, 16, "3ème Esp consolidates all 16 bulletin averages");
+  assert.equal(spanishStats.assessed, spanishBulletinRanking.length, "PV and bulletin use the same assessed population");
+  assert.equal(spanishStats.passed, 8);
+  assert.equal(spanishStats.passRate, 50);
+  assert.ok(Math.abs(spanishStats.classAverage - 10.82) < 1e-10);
+  assert.equal(spanishStats.extremes.all.highest.average, 15);
+  assert.equal(spanishStats.extremes.all.lowest.average, 8);
+  assert.deepEqual(Array.from(spanishStats.bands, (band) => band.total), [0, 0, 8, 4, 0, 4, 0]);
+  assert.ok(Math.abs(spanishStats.bands.reduce((sum, band) => sum + band.percentage, 0) - 100) < 1e-10);
+
+  await B.downloadCouncilPdf({ year: "2026-2027", term: "Trimestre 1", sequence: "Séquence 1", periodType: "sequence", scope: "all" });
+  const globalClasses = B.filterCouncilClasses(B.eligibleCouncilClasses(data.classes, "2026-2027"), { year: "2026-2027", scope: "all" });
+  globalClasses.forEach((classItem) => {
+    const classStats = B.buildCouncilStatistics(classItem, "Trimestre 1", "Séquence 1", "sequence", "2026-2027");
+    assert.equal(classStats.bands.reduce((sum, band) => sum + band.total, 0), classStats.assessed, `${classItem.name}: bands cover assessed students`);
+    assert.equal(classStats.passRate, classStats.assessed ? classStats.passed * 100 / classStats.assessed : 0, `${classItem.name}: pass rate is coherent`);
+    if (classStats.assessed) {
+      assert.equal(classStats.enrolled >= classStats.assessed, true, `${classItem.name}: enrolment is not truncated`);
+      assert.ok(Math.abs(classStats.classAverage - classStats.ranking.reduce((sum, entry) => sum + entry.average, 0) / classStats.assessed) < 1e-10, `${classItem.name}: class average matches ranking`);
+      assert.equal(classStats.extremes.all.highest.average, classStats.ranking[0].average, `${classItem.name}: highest average matches ranking`);
+      assert.equal(classStats.extremes.all.lowest.average, classStats.ranking.at(-1).average, `${classItem.name}: lowest average matches ranking`);
+    }
+  });
   console.log("Class council classification, statistics, thresholds and PDF generation: OK");
 }
 

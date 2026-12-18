@@ -340,27 +340,15 @@ const Bulletins = (() => {
     return String(year || "").replace(/\s+/g, "").toLowerCase();
   }
 
-  function isActiveCouncilStudent(student) {
-    return Boolean(student) && !/inact|archiv|radi|d[eé]sactiv|transf[eé]r|renvoy/i.test(normalizedLabel(student.status));
-  }
-
-  function councilStudentBelongsToClass(student, classItem, year = "") {
-    if (!student || !classItem) return false;
-    const wantedYear = normalizeCouncilYear(year);
-    const classYear = normalizeCouncilYear(classItem.year);
-    const studentYear = normalizeCouncilYear(student.year);
-    const directMatch = sameCouncilId(student.classId, classItem.id);
-    const historyMatch = (student.classHistory || []).some((entry) => sameCouncilId(entry?.classId, classItem.id) && (!wantedYear || normalizeCouncilYear(entry?.year) === wantedYear));
-    if (!directMatch && !historyMatch) return false;
-    if (!wantedYear) return true;
-    if (classYear === wantedYear || studentYear === wantedYear) return true;
-    return historyMatch && (!classYear || !studentYear);
-  }
-
   function councilStudentsForClass(classItem, year = "", scoped = null) {
-    return Storage.all("students").filter((student) => isActiveCouncilStudent(student)
-      && councilStudentBelongsToClass(student, classItem, year)
-      && (!scoped || scoped.some((studentId) => sameCouncilId(studentId, student.id))));
+    const allStudents = Storage.all("students");
+    const direct = allStudents.filter((student) => sameCouncilId(student.classId, classItem?.id));
+    const wantedYear = normalizeCouncilYear(year);
+    const historical = direct.length ? [] : allStudents.filter((student) => (student.classHistory || []).some((entry) =>
+      (!wantedYear || normalizeCouncilYear(entry?.year) === wantedYear)
+      && (sameCouncilId(entry?.classId, classItem?.id) || normalizedLabel(entry?.className) === normalizedLabel(classItem?.name))));
+    return (direct.length ? direct : historical).filter((student) =>
+      !scoped || scoped.some((id) => sameCouncilId(id, student.id)));
   }
 
   function eligibleCouncilClasses(classes, year = "", scoped = null) {
